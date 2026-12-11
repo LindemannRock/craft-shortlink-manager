@@ -232,10 +232,10 @@ test('PHP quality tooling declares its executable and includes product, tests, b
 
 test('package dependency floors match the validated release contracts', () => {
     const composer = JSON.parse(readFileSync(path.join(packageRoot, 'composer.json'), 'utf8'));
-    assert.equal(composer.require['craftcms/cms'], '^5.12.3');
-    assert.equal(composer.require['lindemannrock/craft-plugin-base'], '^5.40');
-    assert.equal(composer.require['lindemannrock/craft-logging-library'], '^5.21');
-    assert.equal(composer['require-dev']['lindemannrock/craft-redirect-manager'], '^5.42');
+    assert.equal(composer.require['craftcms/cms'], '^5.12.6');
+    assert.equal(composer.require['lindemannrock/craft-plugin-base'], '^5.41.1');
+    assert.equal(composer.require['lindemannrock/craft-logging-library'], '^5.21.2');
+    assert.equal(composer['require-dev']['lindemannrock/craft-redirect-manager'], '^5.43.0');
 });
 
 test('PHPUnit bootstrap supports package and workspace dependency layouts', () => {
@@ -243,7 +243,7 @@ test('PHPUnit bootstrap supports package and workspace dependency layouts', () =
     const packageVendor = "dirname(__DIR__) . '/vendor/lindemannrock/craft-plugin-base/src/testing/bootstrap.php'";
     const workspaceVendor = "dirname(__DIR__, 3) . '/vendor/lindemannrock/craft-plugin-base/src/testing/bootstrap.php'";
     assert.ok(bootstrap.indexOf(packageVendor) < bootstrap.indexOf(workspaceVendor));
-    assert.match(bootstrap, /craft-plugin-base \^5\.40/);
+    assert.match(bootstrap, /craft-plugin-base \^5\.41\.1/);
 });
 
 test('PHPUnit constituent owns a disposable MySQL Craft project', () => {
@@ -258,8 +258,10 @@ test('PHPUnit constituent owns a disposable MySQL Craft project', () => {
     assert.match(testCase, /trackShortLinkForCleanup\(ShortLink \$element\)/);
 
     const ci = readFileSync(path.join(packageRoot, '.github/workflows/ci.yml'), 'utf8');
+    assert.match(ci, /^    container: node:24-bookworm$/m);
+    assert.doesNotMatch(ci, /^        ports:/m);
     assert.match(ci, /services:\s*\n\s*db:\s*\n\s*image: mysql:8\.4/);
-    assert.match(ci, /SHORTLINK_MANAGER_FIXTURE_DB_HOST: 127\.0\.0\.1/);
+    assert.match(ci, /SHORTLINK_MANAGER_FIXTURE_DB_HOST: db$/m);
 });
 
 test('aggregate preserves order and propagates every constituent failure', async (context) => {

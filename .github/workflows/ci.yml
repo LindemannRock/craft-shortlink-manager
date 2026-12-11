@@ -8,6 +8,7 @@ on:
 jobs:
   quality-gates:
     runs-on: ubuntu-latest
+    container: node:24-bookworm
     services:
       db:
         image: mysql:8.4
@@ -16,15 +17,13 @@ jobs:
           MYSQL_DATABASE: craft
           MYSQL_USER: db
           MYSQL_PASSWORD: db
-        ports:
-          - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping -h localhost -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
     env:
-      SHORTLINK_MANAGER_FIXTURE_DB_HOST: 127.0.0.1
+      SHORTLINK_MANAGER_FIXTURE_DB_HOST: db
     steps:
       - uses: actions/checkout@v6
 
@@ -35,6 +34,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: intl, mbstring, pdo_mysql, zip
           tools: composer:v2
           coverage: none
 
@@ -42,6 +42,7 @@ jobs:
         uses: ramsey/composer-install@v4
         with:
           composer-options: --prefer-dist
+          ignore-cache: ${{ env.ACT }}
 
       - name: Install asset build dependencies
         run: npm ci --prefix src/web/assets --ignore-scripts
