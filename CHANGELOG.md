@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.30.1](https://github.com/LindemannRock/craft-shortlink-manager/compare/v5.30.0...v5.30.1) (2026-12-11)
+
+
+### Fixed
+
+* **deps:** require Craft 5.12.6, Base 5.41.1, Logging Library 5.21.2 and Redirect 5.43.0 (dev) ([13c8b44](https://github.com/LindemannRock/craft-shortlink-manager/commit/13c8b4406248eab933b94a48efb720796cba1939))
+
 ## [5.30.0](https://github.com/LindemannRock/craft-shortlink-manager/compare/v5.29.0...v5.30.0) - 2026-11-27
 
 
