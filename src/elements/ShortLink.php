@@ -1473,6 +1473,12 @@ class ShortLink extends Element
      */
     public function beforeSave(bool $isNew): bool
     {
+        // Craft clones each localized original without revalidating it. Use the main
+        // copy's unique slug before Craft writes this variant to elements_sites.
+        if ($this->duplicateOf && $this->propagatingFrom instanceof self && !$this->getIsDraft() && !$this->getIsRevision()) {
+            $this->slug = $this->propagatingFrom->slug;
+        }
+
         // CRITICAL: Always set elements.enabled = true for ShortLinks
         // We use per-site enabling (elements_sites.enabled), not global enabling
         // Craft's default behavior sets elements.enabled=false when ANY site is disabled,

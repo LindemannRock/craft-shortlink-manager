@@ -299,6 +299,16 @@ SHORTLINK_BASE_URL=https://links.example.com
 
 This only changes generated URLs (copy buttons, QR codes, exports). The actual routes still need to be served by Craft — ensure the short domain points to your Craft installation.
 
+## A duplicated short link works only on the site where I copied it
+
+If the original works across sites but the copy sends visitors to the homepage or your configured fallback, check the copy on a site where it fails.
+
+1. In **ShortLink Manager**, switch to the affected site and open the **copy**. Confirm that both the site and the link are enabled.
+2. Check the destination for that site. If it’s correct, save the copy with its existing code.
+3. Open the copy’s short URL on each enabled site and confirm it reaches the local destination.
+
+Older copies can show the new code in the control panel while Craft still has the original slug for other sites. Saving the copy brings those slugs into sync. New duplicates use the same code across sites, but updating the plugin alone leaves existing copies unchanged.
+
 ## Multisite short links all resolve to the same site
 
 If you use `shortlinkBaseUrl` on a multisite install, all sites produce the same URL (e.g., `https://short.ly/s/abc123` for EN, AR, and FR). When a request arrives, Craft resolves the site from the hostname — which maps to only one site. The other sites' versions of that short link are unreachable.

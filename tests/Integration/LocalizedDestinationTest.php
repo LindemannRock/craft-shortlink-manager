@@ -12,6 +12,7 @@ namespace lindemannrock\shortlinkmanager\tests\Integration;
 
 use Craft;
 use craft\db\Query;
+use craft\elements\actions\Duplicate;
 use craft\elements\Entry;
 use craft\enums\PropagationMethod;
 use craft\fieldlayoutelements\CustomField;
@@ -169,6 +170,65 @@ final class LocalizedDestinationTest extends TestCase
             $this->assertDestinations($owner);
             self::assertSame($preserved, $this->assertDestinations($other));
         }, 8, false, true);
+    }
+
+    public function testDuplicatedFieldLinkResolvesEveryLocalizedOwnerByItsNewCode(): void
+    {
+        $this->withChannel(function(Entry $entry, string $handle): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $owner->setFieldValue($handle, 'sl-test-copy');
+            $this->saveOwner($owner);
+            $original = $this->shortLinks->getByElement($owner);
+            self::assertInstanceOf(ShortLink::class, $original);
+            $this->assertLocalizedCopy($original, 1, 'sl-test-copy-1');
+        });
+    }
+
+    public function testDuplicateFromSecondarySiteKeepsManualDestinationsAfterSlugCollision(): void
+    {
+        $original = $this->seedShortLink();
+        $this->seedShortLink(['code' => $original->slug . '-1', 'slug' => $original->slug . '-1']);
+        $secondary = $this->shortLinks->getById($original->id, 8);
+        $secondary->destinationUrl = 'https://example.test/local';
+        self::assertTrue(Craft::$app->elements->saveElement($secondary, true, false));
+        $this->assertLocalizedCopy($original, 8, $original->slug . '-2');
+    }
+
+    private function assertLocalizedCopy(ShortLink $original, int $origin, string $slug): void
+    {
+        $user = Craft::$app->getUser();
+        $previous = $user->getIdentity();
+        try {
+            $user->setIdentity(Craft::$app->users->getUserById(1));
+            $action = new Duplicate();
+            self::assertTrue($action->performAction(ShortLink::find()->id($original->id)->siteId($origin)));
+        } finally {
+            $user->setIdentity($previous);
+        }
+
+        $copy = $this->shortLinks->getByCode($slug, $origin);
+        self::assertInstanceOf(ShortLink::class, $copy);
+        $this->trackShortLinkForCleanup($copy);
+        self::assertNotSame($original->id, $copy->id);
+        self::assertSame($slug, $copy->title);
+        $resolved = [];
+        foreach (Craft::$app->sites->getAllSiteIds() as $siteId) {
+            $source = $this->shortLinks->getByCode($original->slug, $siteId);
+            self::assertSame($original->id, $source?->id);
+            $local = ShortLink::find()->id($copy->id)->siteId($siteId)->one();
+            self::assertInstanceOf(ShortLink::class, $local);
+            self::assertSame($slug, $local->code);
+            self::assertSame($source->elementId, $local->elementId);
+            self::assertSame($source->destinationUrl, $local->destinationUrl);
+            if ($this->shortLinks->getByCode($slug, $siteId)?->id === $copy->id) {
+                $resolved[] = $siteId;
+            }
+        }
+        self::assertSame(Craft::$app->sites->getAllSiteIds(), $resolved);
+        $nativeSlugs = (new Query())->from('{{%elements_sites}}')
+            ->where(['elementId' => $copy->id])->select('slug')->column();
+        self::assertSame(array_fill(0, count($resolved), $slug), $nativeSlugs);
     }
 
     private function newOwner(Entry $entry, int $siteId): Entry
