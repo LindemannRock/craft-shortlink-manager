@@ -2,6 +2,10 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why are some labels still in English after I select Bokmål?
+
+Check that your account **Language** is Norwegian Bokmål. Changing the formatting locale alone leaves the interface language unchanged. If you use custom translations, check the [Bokmål override path](translations.md) for this plugin. Shared controls use `translations/nb/lindemannrock-base.php`.
+
 ## Short link returns 404 or redirects to the wrong page
 
 **Check the basics first:**

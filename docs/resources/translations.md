@@ -17,7 +17,9 @@ ShortLink Manager ships with translations for 12 languages. The Control Panel au
 | Japanese | `ja` |
 | Swedish | `sv` |
 | Danish | `da` |
-| Norwegian | `no` |
+| Norwegian Bokmål | `nb` (also `no`) |
+
+Choose **Norwegian Bokmål** in your Craft account. For custom wording in the control panel, use `translations/nb/shortlink-manager.php`. Sites using `nb-NO` also fall back to `nb`. Existing `no` and `no-NO` sites keep their `no` overrides. Nynorsk (`nn`) is a separate language.
 
 ## Overriding translations
 
