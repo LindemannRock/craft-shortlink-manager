@@ -1575,27 +1575,37 @@ class ShortLink extends Element
                 $contentRecord->siteId = $this->siteId;
             }
 
-            // Save translatable fields - elementId, elementType, and destinationUrl
+            $automatic = $this->shortLinkType === 'auto' && $this->elementId;
+
+            // Craft clones the origin for new sites, sometimes without validation.
+            // Use the localized row already written by the origin, including an empty URL.
+            if ($automatic && $this->propagating && $contentRecord->id && $contentRecord->elementId == $this->elementId) {
+                // A wholly missing target still permits the supplied fallback URL.
+                if ($contentRecord->destinationUrl || !$this->destinationUrl || $this->getLinkedElement()) {
+                    $this->destinationUrl = $contentRecord->destinationUrl;
+                }
+            } elseif ($automatic && $isNew && $this->elementType && Craft::$app->getIsMultiSite()) {
+                // Imports can supply a wildcard URL even for the originating site.
+                $target = Craft::$app->elements->getElementById($this->elementId, $this->elementType, $this->siteId);
+                if ($target || $this->getLinkedElement()) {
+                    $this->destinationUrl = $target?->getUrl() ?? '';
+                }
+            }
+
             $contentRecord->elementId = $this->elementId;
             $contentRecord->elementType = $this->elementType;
-
-            // Save content - use existing value if destinationUrl not loaded
-            if (!$this->destinationUrl && $contentRecord->id) {
-                // Keep existing destinationUrl if this is just a status change
-                // (destinationUrl wasn't loaded from the form)
-            } else {
+            if ($this->destinationUrl || !$contentRecord->id) {
                 $contentRecord->destinationUrl = $this->destinationUrl ?: '';
             }
             $contentRecord->expiredRedirectUrl = $this->expiredRedirectUrl;
             $contentRecord->expiredMessage = $this->expiredMessage;
 
-            if (!$contentRecord->save(false)) {
+            if ((!$automatic || $contentRecord->getDirtyAttributes()) && !$contentRecord->save(false)) {
                 $this->logError('Failed to save content record', ['errors' => $contentRecord->getErrors()]);
             }
 
-            // For auto shortlinks (field-managed), always sync elementId/elementType to ALL sites.
-            // Import/save flows can run via propagation, and skipping here can leave cross-site URLs stale.
-            if ($this->shortLinkType === 'auto' && $this->elementId) {
+            // Explicit saves still reconcile sites outside the current Craft save.
+            if ($automatic && !$this->propagating && !$this->getBehavior('shortLinkOwnerUrlUpdate')) {
                 $this->syncElementToAllSites();
             }
         }
@@ -1622,24 +1632,32 @@ class ShortLink extends Element
             return;
         }
 
-        $settings = ShortLinkManager::$plugin->getSettings();
-        $enabledSiteIds = $settings->getEnabledSiteIds();
+        $siteIds = array_diff(ShortLinkManager::$plugin->getSettings()->getEnabledSiteIds(), [$this->siteId]);
+        if (!$siteIds) {
+            return;
+        }
 
-        // Get the linked element to resolve destination URLs per site
+        /** @var array<int, ShortLinkContentRecord> $records */
+        $records = ShortLinkContentRecord::find()
+            ->where(['shortLinkId' => $this->id, 'siteId' => $siteIds])
+            ->indexBy('siteId')
+            ->all();
+
+        // Match Elements::getElementById() visibility, retaining the wildcard
+        // distinction between a missing target and a missing localized variant.
         $linkedElement = $this->getLinkedElement();
+        $targets = $linkedElement ? Craft::$app->elements->createElementQuery($this->elementType)
+            ->id($this->elementId)
+            ->siteId(array_values($siteIds))
+            ->status(null)
+            ->drafts(null)
+            ->provisionalDrafts(null)
+            ->revisions(null)
+            ->indexBy('siteId')
+            ->all() : [];
 
-        foreach ($enabledSiteIds as $siteId) {
-            // Skip the current site (already saved)
-            if ($siteId == $this->siteId) {
-                continue;
-            }
-
-            // Find or create content record for this site
-            $contentRecord = ShortLinkContentRecord::findOne([
-                'shortLinkId' => $this->id,
-                'siteId' => $siteId,
-            ]);
-
+        foreach ($siteIds as $siteId) {
+            $contentRecord = $records[$siteId] ?? null;
             if (!$contentRecord) {
                 $contentRecord = new ShortLinkContentRecord();
                 $contentRecord->shortLinkId = $this->id;
@@ -1650,21 +1668,11 @@ class ShortLink extends Element
             $contentRecord->elementId = $this->elementId;
             $contentRecord->elementType = $this->elementType;
 
-            // Resolve destination URL for this site from the linked element
-            if ($linkedElement) {
-                // Get the element for this specific site
-                $siteElement = Craft::$app->elements->getElementById(
-                    $this->elementId,
-                    $this->elementType,
-                    $siteId
-                );
-                $contentRecord->destinationUrl = $siteElement ? ($siteElement->getUrl() ?? '') : '';
-            } else {
-                // Fallback to empty or existing URL
-                $contentRecord->destinationUrl = $contentRecord->destinationUrl ?? '';
-            }
+            $contentRecord->destinationUrl = $linkedElement
+                ? (($targets[$siteId] ?? null)?->getUrl() ?? '')
+                : ($contentRecord->destinationUrl ?? '');
 
-            if (!$contentRecord->save(false)) {
+            if ($contentRecord->getDirtyAttributes() && !$contentRecord->save(false)) {
                 $this->logError('Failed to sync content record to site', [
                     'siteId' => $siteId,
                     'errors' => $contentRecord->getErrors(),

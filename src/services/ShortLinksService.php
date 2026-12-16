@@ -437,7 +437,27 @@ class ShortLinksService extends Component
             $oldUrl = $shortLink->destinationUrl;
             $shortLink->destinationUrl = $elementUrl;
 
-            if (!$this->saveShortLink($shortLink)) {
+            if ($element->propagating && $shortLink->shortLinkType === 'auto') {
+                // The owner variant just became available. Validate and save it in
+                // the enclosing transaction without propagating back to every site.
+                $oldSlug = $shortLink->slug;
+                $shortLink->attachBehavior('shortLinkOwnerUrlUpdate', \yii\base\Behavior::class);
+                try {
+                    if (!Craft::$app->elements->saveElement($shortLink, true, false)) {
+                        if ($shortLink->hasErrors()) {
+                            $this->logError('ShortLink validation failed', ['errors' => $shortLink->getErrors()]);
+                        }
+                        return;
+                    }
+                    if ($oldSlug && $oldSlug !== $shortLink->slug) {
+                        $this->handleSlugChange($oldSlug, $shortLink);
+                        ShortLinkManager::$plugin->servdStaticCache->purgeSlug($oldSlug);
+                    }
+                    $this->invalidateShortLinkCache($shortLink->id, $shortLink->slug);
+                } finally {
+                    $shortLink->detachBehavior('shortLinkOwnerUrlUpdate');
+                }
+            } elseif (!$this->saveShortLink($shortLink)) {
                 return;
             }
 

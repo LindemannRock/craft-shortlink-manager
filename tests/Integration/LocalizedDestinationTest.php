@@ -1,0 +1,251 @@
+<?php
+/**
+ * LindemannRock ShortLink Manager
+ *
+ * @link      https://lindemannrock.com
+ * @copyright Copyright (c) 2026 LindemannRock
+ */
+
+declare(strict_types=1);
+
+namespace lindemannrock\shortlinkmanager\tests\Integration;
+
+use Craft;
+use craft\db\Query;
+use craft\elements\Entry;
+use craft\enums\PropagationMethod;
+use craft\fieldlayoutelements\CustomField;
+use craft\fieldlayoutelements\entries\EntryTitleField;
+use craft\models\EntryType;
+use craft\models\FieldLayout;
+use craft\models\FieldLayoutTab;
+use craft\models\Section;
+use craft\models\Section_SiteSettings;
+use craft\services\Elements;
+use lindemannrock\shortlinkmanager\elements\ShortLink;
+use lindemannrock\shortlinkmanager\fields\ShortLinkField;
+use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
+use lindemannrock\shortlinkmanager\tests\TestCase;
+use yii\base\Event;
+
+/**
+ * Automatic destinations through Craft's real owner and link propagation.
+ *
+ * @since 5.31.0
+ */
+final class LocalizedDestinationTest extends TestCase
+{
+    public function testLateVanityUsesExistingLocalizedOwnersFromEitherOrigin(): void
+    {
+        $this->withChannel(function(Entry $entry, string $handle): void {
+            foreach ([1, 8] as $siteId) {
+                $owner = $this->newOwner($entry, $siteId);
+                $this->saveOwner($owner);
+                self::assertNull($this->shortLinks->getByElement($owner));
+                $owner->setFieldValue($handle, 'sl-test-late-' . $siteId);
+                $this->saveOwner($owner, false);
+                $rows = $this->assertDestinations($owner);
+                $owner->title = 'Title only';
+                $this->saveOwner($owner);
+                self::assertSame($rows, $this->assertDestinations($owner));
+            }
+        });
+    }
+
+    public function testEnabledSubsetResolvesLocalizedUrlsAndReconcilesNewlyEnabledSites(): void
+    {
+        $this->withChannel(function(Entry $entry, string $handle): void {
+            $owner = $this->newOwner($entry, 8);
+            $this->saveOwner($owner);
+            $this->withSettings(['enabledSites' => [1, 3, 7, 8]], function() use ($owner, $handle): void {
+                $owner->setFieldValue($handle, 'sl-test-subset');
+                $this->saveOwner($owner, false);
+                $link = $this->shortLinks->getByElement($owner);
+                foreach ([1, 3, 7, 8] as $siteId) {
+                    $variant = $this->shortLinks->getById($link->id, $siteId);
+                    $local = Entry::find()->id($owner->id)->siteId($siteId)->one();
+                    self::assertSame($local->getUrl(), $variant->destinationUrl);
+                }
+            });
+            $this->saveOwner($owner);
+            $this->assertDestinations($owner);
+        });
+    }
+
+    public function testAbsentLocalizedOwnerStartsEmptyAndRetainsWildcardTarget(): void
+    {
+        foreach ([1, 4] as $size) {
+            $this->withChannel(function(Entry $entry) use ($size): void {
+                $owner = $this->newOwner($entry, min(2, $size));
+                $this->saveOwner($owner);
+                $this->assertDestinations($owner);
+                $link = $this->shortLinks->getByElement($owner);
+                self::assertSame($owner->id, $link->getLinkedElement()?->id);
+            }, $size, false);
+        }
+    }
+
+    public function testPropagationVisitsContentLinearlyAndWritesOnlyChangedDestinations(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $reads = $writes = $saves = 0;
+            $read = static function() use (&$reads): void {
+                $reads++;
+            };
+            $write = static function($event) use (&$writes): void {
+                if ($event->sender->isAttributeChanged('destinationUrl')) {
+                    $writes++;
+                }
+            };
+            $saved = static function($event) use (&$saves): void {
+                if ($event->element instanceof ShortLink) {
+                    $saves++;
+                }
+            };
+            $sites = count(Craft::$app->sites->getAllSites());
+            foreach (['create', 'same', 'repeat', 'title', 'slug', 'reload'] as $action) {
+                if ($action === 'title') {
+                    $owner->title = 'Title only';
+                } elseif ($action === 'slug') {
+                    $owner->slug = 'changed';
+                } elseif ($action === 'reload') {
+                    $owner = Entry::find()->id($owner->id)->siteId(1)->one();
+                }
+                $reads = $writes = $saves = 0;
+                Event::on(ShortLinkContentRecord::class, ShortLinkContentRecord::EVENT_AFTER_FIND, $read);
+                Event::on(ShortLinkContentRecord::class, ShortLinkContentRecord::EVENT_BEFORE_UPDATE, $write);
+                Event::on(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $saved);
+                try {
+                    $this->saveOwner($owner);
+                } finally {
+                    Event::off(ShortLinkContentRecord::class, ShortLinkContentRecord::EVENT_AFTER_FIND, $read);
+                    Event::off(ShortLinkContentRecord::class, ShortLinkContentRecord::EVENT_BEFORE_UPDATE, $write);
+                    Event::off(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $saved);
+                }
+                self::assertGreaterThan(0, $reads);
+                self::assertGreaterThan(0, $saves);
+                self::assertLessThanOrEqual(3 * $sites, $reads, $action);
+                self::assertLessThanOrEqual(2 * $sites, $saves, $action);
+                if ($action !== 'create') {
+                    self::assertSame($action === 'slug' ? 1 : 0, $writes, $action);
+                }
+                $this->assertDestinations($owner);
+            }
+        }, 8, false);
+    }
+
+    public function testFailedSiblingRollsBackAndDoesNotSuppressRetryOrAnotherOwner(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $initial = $this->assertDestinations($owner);
+            $reject = static function($event): void {
+                if ($event->element instanceof ShortLink && !$event->element->propagating && $event->element->siteId === 3) {
+                    throw new \RuntimeException('Stop during propagation');
+                }
+            };
+            $owner->slug = 'retry';
+            Event::on(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
+            try {
+                Craft::$app->elements->saveElement($owner);
+                self::fail('Expected the sibling exception.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame('Stop during propagation', $exception->getMessage());
+            } finally {
+                Event::off(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
+            }
+            self::assertSame($initial, $this->assertDestinations($owner));
+            $owner = Entry::find()->id($owner->id)->siteId(1)->one();
+            $owner->slug = 'retry';
+            $this->saveOwner($owner);
+            $this->assertDestinations($owner);
+            $other = $this->newOwner($entry, 8);
+            $this->saveOwner($other);
+            $preserved = $this->assertDestinations($other);
+            $owner->slug = 'again';
+            $this->saveOwner($owner);
+            $this->assertDestinations($owner);
+            self::assertSame($preserved, $this->assertDestinations($other));
+        }, 8, false, true);
+    }
+
+    private function newOwner(Entry $entry, int $siteId): Entry
+    {
+        return new Entry([
+            'sectionId' => $entry->sectionId,
+            'typeId' => $entry->typeId,
+            'siteId' => $siteId,
+            'authorId' => 1,
+            'title' => 'First',
+            'slug' => 'article-' . $siteId,
+        ]);
+    }
+
+    private function saveOwner(Entry $owner, bool $propagate = true): void
+    {
+        self::assertTrue(Craft::$app->elements->saveElement($owner, true, $propagate), json_encode($owner->getErrors()));
+        $this->trackElementForCleanup($owner->id);
+        $link = $this->shortLinks->getByElement($owner);
+        if ($link) {
+            $this->trackElementForCleanup($link->id);
+        }
+    }
+
+    private function assertDestinations(Entry $owner): array
+    {
+        $rows = (new Query())->from('{{%shortlinkmanager_content}}')
+            ->select(['id', 'siteId', 'shortLinkId', 'elementType', 'destinationUrl'])
+            ->where(['elementId' => $owner->id])->indexBy('siteId')->all();
+        self::assertCount(8, $rows);
+        self::assertCount(1, array_unique(array_column($rows, 'shortLinkId')));
+        foreach (Craft::$app->sites->getAllSites() as $site) {
+            $local = Entry::find()->id($owner->id)->siteId($site->id)->status(null)->one();
+            self::assertSame(Entry::class, $rows[$site->id]['elementType']);
+            self::assertSame($local?->getUrl() ?? '', $rows[$site->id]['destinationUrl'], $site->handle);
+        }
+        return $rows;
+    }
+
+    private function withChannel(callable $test, int $size = 8, bool $vanity = true, bool $sharedSlug = false): void
+    {
+        $name = 'localized' . bin2hex(random_bytes(5));
+        $field = new ShortLinkField(['name' => $name, 'handle' => $name, 'linkType' => $vanity ? 'vanity' : 'code']);
+        $type = new EntryType(['name' => $name, 'handle' => $name, 'hasTitleField' => true]);
+        if ($sharedSlug) {
+            $type->slugTranslationMethod = \craft\base\Field::TRANSLATION_METHOD_NONE;
+        }
+        $section = new Section(['name' => $name, 'handle' => $name, 'type' => Section::TYPE_CHANNEL, 'propagationMethod' => PropagationMethod::All]);
+        try {
+            self::assertTrue(Craft::$app->fields->saveField($field));
+            $layout = new FieldLayout(['type' => Entry::class]);
+            $tab = new FieldLayoutTab(['name' => 'Content']);
+            $tab->setLayout($layout);
+            $tab->setElements([new EntryTitleField(), new CustomField($field)]);
+            $layout->setTabs([$tab]);
+            $type->setFieldLayout($layout);
+            self::assertTrue(Craft::$app->entries->saveEntryType($type));
+            $section->setEntryTypes([$type]);
+            $section->setSiteSettings(array_map(static fn($site) => new Section_SiteSettings([
+                'siteId' => $site->id,
+                'hasUrls' => true,
+                'enabledByDefault' => true,
+                'uriFormat' => $site->handle . '/' . $name . '/{slug}',
+                'template' => 'article',
+            ]), array_slice(Craft::$app->sites->getAllSites(), 0, $size)));
+            self::assertTrue(Craft::$app->entries->saveSection($section));
+            $test(new Entry(['sectionId' => $section->id, 'typeId' => $type->id]), $name);
+        } finally {
+            if ($section->id) {
+                Craft::$app->entries->deleteSection($section);
+            }
+            if ($type->id) {
+                Craft::$app->entries->deleteEntryType($type);
+            }
+            if ($field->id) {
+                Craft::$app->fields->deleteField($field);
+            }
+        }
+    }
+}
