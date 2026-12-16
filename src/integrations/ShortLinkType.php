@@ -262,13 +262,13 @@ class ShortLinkType extends BaseElementLinkType
         // Use current site context for validation
         $currentSiteId = $this->detectCurrentSiteId();
 
-        $shortLink = ShortLink::find()
+        $exists = ShortLink::find()
             ->id($elementId)
             ->siteId($currentSiteId)
             ->status(null)
-            ->one();
+            ->exists();
 
-        if (!$shortLink) {
+        if (!$exists) {
             $error = Craft::t('shortlink-manager', '{pluginName} not found.', [
                 'pluginName' => ShortLinkManager::$plugin->getSettings()->getDisplayName(),
             ]);
