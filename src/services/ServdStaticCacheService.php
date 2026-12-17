@@ -65,6 +65,10 @@ class ServdStaticCacheService extends Component
      */
     public function purgeElement(ShortLink $shortLink): void
     {
+        if (!$this->isAvailable()) {
+            return;
+        }
+
         $this->purgeUrls($this->urlsForElement($shortLink));
     }
 
@@ -73,6 +77,10 @@ class ServdStaticCacheService extends Component
      */
     public function purgeSlug(string $slug): void
     {
+        if (!$this->isAvailable()) {
+            return;
+        }
+
         $this->purgeUrls($this->urlsForSlug($slug));
     }
 

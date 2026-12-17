@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace lindemannrock\shortlinkmanager\tests\Integration;
 
 use Craft;
+use lindemannrock\shortlinkmanager\elements\ShortLink;
+use lindemannrock\shortlinkmanager\services\ServdStaticCacheService;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 
@@ -34,6 +36,89 @@ final class ServdStaticCacheServiceTest extends TestCase
     {
         $this->withoutServdRuntimeEnvironment(function(): void {
             self::assertFalse(ShortLinkManager::$plugin->servdStaticCache->isAvailable());
+        });
+    }
+
+    public function testUnavailableCacheSkipsBothBuildersAndCanPurgeLaterInTheSameRequest(): void
+    {
+        $this->withSettings([
+            'enabledSites' => [Craft::$app->getSites()->getPrimarySite()->id],
+            'shortlinkBaseUrl' => 'https://short.example',
+            'usePrefix' => true,
+            'slugPrefix' => 'go',
+            'qrPrefix' => 'scan',
+        ], function(): void {
+            $service = new class() extends ServdStaticCacheService {
+                public bool $available = false;
+                public int $elementCalls = 0;
+                public array $slugs = [];
+                public array $batches = [];
+
+                public function isAvailable(): bool
+                {
+                    return $this->available;
+                }
+
+                public function urlsForElement(ShortLink $shortLink): array
+                {
+                    $this->elementCalls++;
+                    return parent::urlsForElement($shortLink);
+                }
+
+                public function urlsForSlug(string $slug): array
+                {
+                    $this->slugs[] = $slug;
+                    return parent::urlsForSlug($slug);
+                }
+
+                public function purgeUrls(array $urls): void
+                {
+                    $this->batches[] = $urls;
+                }
+            };
+            $link = new ShortLink();
+            $link->slug = 'current';
+            $service->purgeElement($link);
+            $service->purgeSlug('previous');
+            self::assertSame(0, $service->elementCalls);
+            self::assertSame([], $service->slugs);
+            self::assertSame([], $service->batches);
+
+            $service->available = true;
+            $service->purgeElement($link);
+            $service->purgeSlug('previous');
+            $service->purgeElement($link);
+            self::assertSame(2, $service->elementCalls);
+            self::assertSame(['current', 'previous', 'current'], $service->slugs);
+            $current = ['https://short.example/go/current', 'https://short.example/scan/current/view'];
+            self::assertSame([
+                $current,
+                ['https://short.example/go/previous', 'https://short.example/scan/previous/view'],
+                $current,
+            ], $service->batches);
+        });
+    }
+
+    public function testMissingRuntimeSkipsPreviousSlugExpansionButLeavesDirectBuildersUsable(): void
+    {
+        $this->withoutServdRuntimeEnvironment(function(): void {
+            $service = new class() extends ServdStaticCacheService {
+                public int $calls = 0;
+
+                public function urlsForSlug(string $slug): array
+                {
+                    $this->calls++;
+                    return parent::urlsForSlug($slug);
+                }
+            };
+            $service->purgeSlug('previous');
+            self::assertSame(0, $service->calls);
+            $link = new ShortLink();
+            $link->slug = 'previous';
+            $urls = $service->urlsForElement($link);
+            self::assertNotEmpty($urls);
+            self::assertSame($urls, $service->urlsForSlug('previous'));
+            self::assertSame([], $service->urlsForSlug('///'));
         });
     }
 
