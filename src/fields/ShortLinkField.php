@@ -91,7 +91,7 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
         // Get existing shortlink for this element
         $shortLink = null;
         if ($element->id) {
-            $shortLink = ShortLinkManager::$plugin->shortLinks->getByElement($element);
+            $shortLink = ShortLinkManager::$plugin->shortLinks->resolveFieldLink($element);
         }
 
         if (!$shortLink) {
@@ -280,7 +280,7 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
             return null;
         }
 
-        $shortLink = ShortLinkManager::$plugin->shortLinks->getByElement($element, $element->siteId);
+        $shortLink = ShortLinkManager::$plugin->shortLinks->resolveFieldLink($element);
 
         if (!$shortLink) {
             return null;

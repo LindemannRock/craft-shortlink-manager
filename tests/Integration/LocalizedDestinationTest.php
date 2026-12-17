@@ -23,8 +23,10 @@ use craft\models\FieldLayoutTab;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
 use craft\services\Elements;
+use lindemannrock\shortlinkmanager\elements\db\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\fields\ShortLinkField;
+use lindemannrock\shortlinkmanager\gql\resolvers\ShortLinkResolver;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use yii\base\Event;
@@ -193,6 +195,104 @@ final class LocalizedDestinationTest extends TestCase
         $secondary->destinationUrl = 'https://example.test/local';
         self::assertTrue(Craft::$app->elements->saveElement($secondary, true, false));
         $this->assertLocalizedCopy($original, 8, $original->slug . '-2');
+    }
+
+    public function testFieldResolvesLocalizedOwnersInGroupsAndReusesMisses(): void
+    {
+        $this->withChannel(function(Entry $entry, string $handle): void {
+            $ids = [];
+            for ($i = 0; $i < 10; $i++) {
+                $owner = $this->newOwner($entry, 1);
+                $owner->slug .= "-$i";
+                if ($i % 2 === 0) {
+                    $owner->setFieldValue($handle, "sl-test-owner-$i");
+                }
+                $this->saveOwner($owner);
+                $ids[] = $owner->id;
+            }
+
+            $owners = Entry::find()->id($ids)->siteId([1, 8])->all();
+            self::assertCount(20, $owners);
+            $field = Craft::$app->fields->getFieldByHandle($handle);
+            self::assertInstanceOf(ShortLinkField::class, $field);
+            $resolve = $field->getContentGqlType()['resolve'];
+            $expected = [];
+            foreach ($owners as $owner) {
+                $link = $this->shortLinks->getByElement($owner);
+                $expected[] = $link ? ShortLinkResolver::toArray($link, $link->destinationUrl) : null;
+            }
+            self::assertCount(10, array_filter($expected));
+
+            $queries = 0;
+            $count = static function() use (&$queries): void {
+                $queries++;
+            };
+            $view = Craft::$app->getView();
+            $mode = $view->getTemplateMode();
+            Event::on(ShortLinkQuery::class, ShortLinkQuery::EVENT_BEFORE_PREPARE, $count);
+            try {
+                self::assertSame($expected, array_map($resolve, $owners));
+                self::assertSame($expected, array_map($resolve, $owners));
+                $view->setTemplateMode('cp');
+                foreach ($owners as $i => $owner) {
+                    $html = $field->getPreviewHtml(null, $owner);
+                    if ($expected[$i]) {
+                        self::assertStringContainsString($expected[$i]['code'], $html);
+                    } else {
+                        self::assertSame('', $html);
+                    }
+                }
+            } finally {
+                $view->setTemplateMode($mode);
+                Event::off(ShortLinkQuery::class, ShortLinkQuery::EVENT_BEFORE_PREPARE, $count);
+            }
+            self::assertLessThanOrEqual(4, $queries);
+        });
+    }
+
+    public function testFieldMatchesAcrossSitesAndRefreshesAfterChanges(): void
+    {
+        $this->withChannel(function(Entry $entry, string $handle): void {
+            $first = $this->newOwner($entry, 1);
+            $second = $this->newOwner($entry, 8);
+            $this->saveOwner($first);
+            $this->saveOwner($second);
+            $owners = Entry::find()->id([$first->id, $second->id])->siteId(1)->fixedOrder()->all();
+            $resolve = Craft::$app->fields->getFieldByHandle($handle)->getContentGqlType()['resolve'];
+            self::assertSame([null, null], array_map($resolve, $owners));
+
+            $first->setFieldValue($handle, 'sl-test-first');
+            $this->saveOwner($first);
+            $original = $resolve($owners[0]);
+            self::assertSame('sl-test-first', $original['code']);
+
+            // A manual link can target a different entry on each site.
+            $manual = $this->shortLinks->createShortLink(['element' => $second, 'type' => 'vanity', 'code' => 'sl-test-second']);
+            self::assertInstanceOf(ShortLink::class, $manual);
+            $this->trackShortLinkForCleanup($manual);
+            $variant = $this->shortLinks->getById($manual->id, 8);
+            $variant->elementId = $first->id;
+            $variant->destinationUrl = $first->getUrl();
+            self::assertTrue(Craft::$app->elements->saveElement($variant, true, false));
+            $selected = $this->shortLinks->getByElement($owners[0]);
+            self::assertSame($manual->id, $selected->id);
+            self::assertSame($second->id, $selected->elementId);
+            $expected = ShortLinkResolver::toArray($selected, $selected->destinationUrl);
+            self::assertSame([$expected, $expected], array_map($resolve, $owners));
+
+            $this->shortLinks->incrementHits($selected);
+            self::assertSame($selected->hits, $resolve($owners[0])['hits']);
+            $transaction = Craft::$app->db->beginTransaction();
+            try {
+                self::assertTrue(Craft::$app->elements->deleteElement($selected));
+                self::assertSame([$original, null], array_map($resolve, $owners));
+            } finally {
+                $transaction->rollBack();
+            }
+            self::assertSame($manual->id, $resolve($owners[0])['id']);
+            self::assertTrue($this->shortLinks->deleteShortLink($manual->id));
+            self::assertSame([$original, null], array_map($resolve, $owners));
+        });
     }
 
     private function assertLocalizedCopy(ShortLink $original, int $origin, string $slug): void

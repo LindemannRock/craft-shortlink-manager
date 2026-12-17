@@ -12,13 +12,16 @@ use Craft;
 use craft\base\Component;
 use craft\base\ElementInterface;
 use craft\db\Query;
+use craft\events\InvalidateElementCachesEvent;
 use craft\helpers\StringHelper;
+use craft\services\Elements;
 use lindemannrock\base\helpers\PluginHelper;
 use lindemannrock\base\helpers\SlugHandleHelper;
 use lindemannrock\logginglibrary\traits\LoggingTrait;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\records\ShortLinkRecord;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
+use WeakMap;
 use yii\db\Expression;
 
 /**
@@ -29,6 +32,9 @@ use yii\db\Expression;
 class ShortLinksService extends Component
 {
     use LoggingTrait;
+
+    /** @var WeakMap<ElementInterface, array{int, int, ShortLink|null}>|null */
+    private ?WeakMap $fieldLinks = null;
 
     /**
      * @var string Cache key prefix for individual shortlink lookups
@@ -184,6 +190,102 @@ class ShortLinksService extends Component
             ->siteId($siteId)
             ->status(null) // Include all statuses (enabled, disabled, expired, pending)
             ->one();
+    }
+
+    /**
+     * Resolve read-only field output using Craft's lazy eager-loading cohort.
+     * Keep writes, individual inputs and public service lookups on getByElement().
+     *
+     * @internal
+     * @since 5.31.0
+     */
+    public function resolveFieldLink(ElementInterface $element): ?ShortLink
+    {
+        $cohort = $element->elementQueryResult ?? [];
+        if (count($cohort) < 2 || !$element->siteId || Craft::$app->getDb()->getTransaction()) {
+            return $this->getByElement($element);
+        }
+
+        $cached = $this->fieldLinks[$element] ?? null;
+        if ($cached && $cached[0] === $element->id && $cached[1] === $element->siteId) {
+            return $cached[2];
+        }
+
+        $owners = [];
+        foreach ($cohort as $owner) {
+            if ($owner->siteId === $element->siteId && $owner->id) {
+                $owners[$owner->id][] = $owner;
+            }
+        }
+        if (count($owners) < 2 || !in_array($element, $owners[$element->id] ?? [], true)) {
+            return $this->getByElement($element);
+        }
+
+        if ($this->fieldLinks === null) {
+            $this->fieldLinks = new WeakMap();
+            Craft::$app->getElements()->on(Elements::EVENT_INVALIDATE_CACHES, function(InvalidateElementCachesEvent $event) {
+                if (!$event->element || $event->element instanceof ShortLink) {
+                    $this->fieldLinks = new WeakMap();
+                }
+            });
+        }
+
+        // Resolve only the requested group, even when Craft returns a much larger page.
+        foreach (array_chunk($owners, 250, true) as $group) {
+            if (!isset($group[$element->id])) {
+                continue;
+            }
+            $links = $this->fieldLinksByOwner(array_keys($group), $element->siteId);
+            foreach ($group as $id => $instances) {
+                foreach ($instances as $instance) {
+                    $this->fieldLinks[$instance] = [$id, $element->siteId, $links[$id] ?? null];
+                }
+            }
+            return $links[$element->id] ?? null;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param int[] $ownerIds
+     * @return array<int, ShortLink>
+     */
+    private function fieldLinksByOwner(array $ownerIds, int $siteId): array
+    {
+        // Preserve the scalar query's ordering and site eligibility, including
+        // matches where only a different site's content references this owner.
+        $ids = ShortLink::find()->elementId($ownerIds)->siteId($siteId)->status(null)->ids();
+        if (!$ids) {
+            return [];
+        }
+
+        $owners = [];
+        foreach ((new Query())->select(['shortLinkId', 'elementId'])->distinct()
+            ->from('{{%shortlinkmanager_content}}')->where(['elementId' => $ownerIds])->all() as $row) {
+            $owners[$row['shortLinkId']][] = $row['elementId'];
+        }
+
+        $first = [];
+        foreach ($ids as $id) {
+            foreach ($owners[$id] ?? [] as $ownerId) {
+                $first[$ownerId] ??= $id;
+            }
+        }
+
+        if (!$first) {
+            return [];
+        }
+
+        // Hydrate only the winners, loading their localized content and tags together.
+        $links = ShortLink::find()->id(array_values(array_unique($first)))->siteId($siteId)->status(null)->indexBy('id')->all();
+        $result = [];
+        foreach ($first as $ownerId => $id) {
+            if (isset($links[$id])) {
+                $result[$ownerId] = $links[$id];
+            }
+        }
+        return $result;
     }
 
     /**
@@ -500,6 +602,10 @@ class ShortLinksService extends Component
      */
     public function invalidateShortLinkCache(int $id, ?string $slug = null): void
     {
+        if ($this->fieldLinks !== null) {
+            $this->fieldLinks = new WeakMap();
+        }
+
         // Clear both ID-based and slug-based cache keys
         $idCacheKey = self::CACHE_KEY . $id;
         Craft::$app->getCache()->delete($idCacheKey);
