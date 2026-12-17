@@ -11,6 +11,7 @@ namespace lindemannrock\shortlinkmanager\services;
 use Craft;
 use craft\base\Component;
 use craft\db\Query;
+use craft\helpers\Db;
 use lindemannrock\base\helpers\SlugHandleHelper;
 use lindemannrock\shortlinkmanager\records\FolderRecord;
 use lindemannrock\shortlinkmanager\records\ShortLinkTagRecord;
@@ -312,6 +313,86 @@ class TaxonomyService extends Component
             $pivot->shortLinkId = $shortLinkId;
             $pivot->tagId = (int)$tagId;
             $pivot->save(false);
+        }
+    }
+
+    /**
+     * Add only missing relationships to the authorized global selection.
+     *
+     * @param int[] $shortLinkIds
+     * @param string[] $names
+     * @internal
+     * @since 5.31.0
+     */
+    public function addTagsToShortLinks(array $shortLinkIds, array $names): void
+    {
+        if (!$shortLinkIds) {
+            return;
+        }
+
+        $tagIds = $this->ensureTagsByNames($names);
+        if (!$tagIds) {
+            return;
+        }
+
+        $table = ShortLinkTagRecord::tableName();
+        foreach (array_chunk(array_unique($shortLinkIds), 250) as $ids) {
+            $rows = (new Query())
+                ->select(['shortLinkId', 'tagId'])
+                ->from($table)
+                ->where(['shortLinkId' => $ids, 'tagId' => $tagIds])
+                ->all();
+
+            $existing = [];
+            foreach ($rows as $row) {
+                $existing[$row['shortLinkId']][$row['tagId']] = true;
+            }
+
+            $missing = [];
+            foreach ($ids as $id) {
+                foreach ($tagIds as $tagId) {
+                    if (!isset($existing[$id][$tagId])) {
+                        $missing[] = [$id, $tagId];
+                    }
+                }
+            }
+            foreach (array_chunk($missing, 500) as $batch) {
+                Db::batchInsert($table, ['shortLinkId', 'tagId'], $batch);
+            }
+        }
+    }
+
+    /**
+     * Remove matching display names, or clear the observed relationships when names are null.
+     *
+     * @param int[] $shortLinkIds
+     * @param string[]|null $names
+     * @internal
+     * @since 5.31.0
+     */
+    public function removeTagsFromShortLinks(array $shortLinkIds, ?array $names): void
+    {
+        $lookup = $names === null ? null : array_fill_keys(array_map('mb_strtolower', $names), true);
+        foreach (array_chunk(array_unique($shortLinkIds), 250) as $ids) {
+            $query = (new Query())
+                ->select(['st.id'])
+                ->from(ShortLinkTagRecord::tableName() . ' st')
+                ->where(['st.shortLinkId' => $ids]);
+            if ($lookup !== null) {
+                $query->addSelect(['t.name'])
+                    ->innerJoin(TagRecord::tableName() . ' t', '[[t.id]] = [[st.tagId]]');
+            }
+
+            // Delete by pivot ID so a later addition to the same link survives.
+            $remove = [];
+            foreach ($query->all() as $row) {
+                if ($lookup === null || isset($lookup[mb_strtolower($row['name'])])) {
+                    $remove[] = $row['id'];
+                }
+            }
+            foreach (array_chunk($remove, 500) as $batch) {
+                ShortLinkTagRecord::deleteAll(['id' => $batch]);
+            }
         }
     }
 

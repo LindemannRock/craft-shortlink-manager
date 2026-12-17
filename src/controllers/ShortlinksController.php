@@ -551,12 +551,7 @@ class ShortlinksController extends Controller
             $this->requirePermission('shortLinkManager:createTaxonomy');
         }
 
-        $existingByLink = ShortLinkManager::$plugin->taxonomy->getTagNamesForShortLinks($ids);
-        foreach ($ids as $id) {
-            $existing = $existingByLink[$id] ?? [];
-            $merged = array_values(array_unique(array_merge($existing, $inputTags)));
-            ShortLinkManager::$plugin->taxonomy->syncShortLinkTagsByNames($id, $merged);
-        }
+        ShortLinkManager::$plugin->taxonomy->addTagsToShortLinks($ids, $inputTags);
         $this->invalidateBulkElementCaches($ids);
 
         return $this->asJson([
@@ -582,16 +577,7 @@ class ShortlinksController extends Controller
             return $this->asJsonFailure(Craft::t('shortlink-manager', 'Tags cannot be empty.'));
         }
 
-        $removeLookup = array_fill_keys(array_map(static fn(string $tag): string => mb_strtolower($tag), $removeTags), true);
-
-        $existingByLink = ShortLinkManager::$plugin->taxonomy->getTagNamesForShortLinks($ids);
-        foreach ($ids as $id) {
-            $existing = $existingByLink[$id] ?? [];
-            $filtered = array_values(array_filter($existing, static function(string $tag) use ($removeLookup): bool {
-                return !isset($removeLookup[mb_strtolower($tag)]);
-            }));
-            ShortLinkManager::$plugin->taxonomy->syncShortLinkTagsByNames($id, $filtered);
-        }
+        ShortLinkManager::$plugin->taxonomy->removeTagsFromShortLinks($ids, $removeTags);
         $this->invalidateBulkElementCaches($ids);
 
         return $this->asJson([
@@ -611,9 +597,7 @@ class ShortlinksController extends Controller
             return $this->asJsonFailure(Craft::t('shortlink-manager', 'No shortlinks selected.'));
         }
 
-        foreach ($ids as $id) {
-            ShortLinkManager::$plugin->taxonomy->syncShortLinkTagsByNames($id, []);
-        }
+        ShortLinkManager::$plugin->taxonomy->removeTagsFromShortLinks($ids, null);
         $this->invalidateBulkElementCaches($ids);
 
         return $this->asJson([
@@ -715,14 +699,15 @@ class ShortlinksController extends Controller
      */
     private function hasMissingTags(array $names): bool
     {
+        $slugs = [];
         foreach (ShortLinkManager::$plugin->taxonomy->normalizeTagNames($names) as $name) {
             $slug = $this->taxonomySlug($name);
-            if ($slug !== '' && !TagRecord::find()->where(['slug' => $slug])->exists()) {
-                return true;
+            if ($slug !== '') {
+                $slugs[$slug] = $slug;
             }
         }
 
-        return false;
+        return $slugs && (int)TagRecord::find()->where(['slug' => array_values($slugs)])->count() < count($slugs);
     }
 
     private function taxonomySlug(string $name): string
