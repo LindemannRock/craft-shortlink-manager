@@ -59,6 +59,12 @@ For a CP field containing `$ENV_VAR`, confirm that the variable is defined for t
 
 For template source paths, manual copy commands, and available variables, see [Custom templates](../developers/custom-templates.md).
 
+## Why does the Interactions count change when I search or switch sites?
+
+Check that you're looking at the same short link on both sites. **Interactions** shows one total across all sites that share the link. Two QR scans on the Arabic site and one on the English site should show **3** in both lists. Analytics keeps the site for each recorded interaction. Its totals can differ if you filter by date or site, or if tracking was off.
+
+Reload the list after testing a redirect. If searching shows the new total and clearing the search brings back an older number, an earlier plugin version may be showing a cached list. Update ShortLink Manager to a version with the index fix and reopen the list. Avoid clearing analytics to refresh the display. That deletes the records and resets the counters for all links.
+
 ## Analytics are not recording
 
 1. **Is analytics enabled?** Check `enableAnalytics` is `true` in settings.

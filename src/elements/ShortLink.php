@@ -49,8 +49,8 @@ class ShortLink extends Element
 
     private const DATE_FORMAT_PLUGIN_HANDLE = 'shortlink-manager';
 
-    /** @var WeakMap<ElementQueryInterface, bool>|null Queries preparing a visible folder column. */
-    private static ?WeakMap $folderColumnQueries = null;
+    /** @var WeakMap<ElementQueryInterface, array<string, true>>|null Visible columns requiring index preparation. */
+    private static ?WeakMap $indexColumns = null;
 
     /** @var array{int, int, array|null}|null Only during query construction. */
     private ?array $projectedContent;
@@ -580,9 +580,9 @@ class ShortLink extends Element
     protected static function prepElementQueryForTableAttribute(ElementQueryInterface $elementQuery, string $attribute): void
     {
         parent::prepElementQueryForTableAttribute($elementQuery, $attribute);
-        if ($attribute === 'folder') {
-            self::$folderColumnQueries ??= new WeakMap();
-            self::$folderColumnQueries[$elementQuery] = true;
+        if ($attribute === 'folder' || $attribute === 'hits') {
+            self::$indexColumns ??= new WeakMap();
+            self::$indexColumns[$elementQuery] = [$attribute => true] + (self::$indexColumns[$elementQuery] ?? []);
         }
     }
 
@@ -591,13 +591,17 @@ class ShortLink extends Element
      */
     protected static function indexElements(ElementQueryInterface $elementQuery, ?string $sourceKey): array
     {
-        $needsFolders = isset(self::$folderColumnQueries[$elementQuery]);
-        if ($needsFolders) {
-            unset(self::$folderColumnQueries[$elementQuery]);
+        $columns = self::$indexColumns[$elementQuery] ?? [];
+        unset(self::$indexColumns[$elementQuery]);
+
+        // Craft enables index caching after column preparation. Traffic updates hits
+        // without saving elements, so fetch live rows before ordering and pagination.
+        if (isset($columns['hits']) || isset($elementQuery->orderBy['shortlinkmanager.hits'])) {
+            $elementQuery->noCache();
         }
 
         $elements = parent::indexElements($elementQuery, $sourceKey);
-        if ($needsFolders) {
+        if (isset($columns['folder'])) {
             ShortLinkManager::$plugin->taxonomy->primeFolderNames(array_column($elements, 'folderId'));
         }
 
