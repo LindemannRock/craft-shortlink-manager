@@ -33,6 +33,7 @@ use lindemannrock\shortlinkmanager\elements\db\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\records\ShortLinkRecord;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
+use WeakMap;
 use yii\validators\RequiredValidator;
 
 /**
@@ -47,6 +48,9 @@ class ShortLink extends Element
     use LoggingTrait;
 
     private const DATE_FORMAT_PLUGIN_HANDLE = 'shortlink-manager';
+
+    /** @var WeakMap<ElementQueryInterface, bool>|null Queries preparing a visible folder column. */
+    private static ?WeakMap $folderColumnQueries = null;
 
     // Properties
     // =========================================================================
@@ -565,6 +569,36 @@ class ShortLink extends Element
                 'attribute' => 'id',
             ],
         ];
+    }
+
+    /**
+     * @inheritdoc
+     */
+    protected static function prepElementQueryForTableAttribute(ElementQueryInterface $elementQuery, string $attribute): void
+    {
+        parent::prepElementQueryForTableAttribute($elementQuery, $attribute);
+        if ($attribute === 'folder') {
+            self::$folderColumnQueries ??= new WeakMap();
+            self::$folderColumnQueries[$elementQuery] = true;
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    protected static function indexElements(ElementQueryInterface $elementQuery, ?string $sourceKey): array
+    {
+        $needsFolders = isset(self::$folderColumnQueries[$elementQuery]);
+        if ($needsFolders) {
+            unset(self::$folderColumnQueries[$elementQuery]);
+        }
+
+        $elements = parent::indexElements($elementQuery, $sourceKey);
+        if ($needsFolders) {
+            ShortLinkManager::$plugin->taxonomy->primeFolderNames(array_column($elements, 'folderId'));
+        }
+
+        return $elements;
     }
 
     /**

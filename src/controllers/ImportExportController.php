@@ -117,6 +117,7 @@ class ImportExportController extends Controller
             ->status(null)
             ->orderBy(['elements.dateCreated' => SORT_DESC])
             ->all();
+        ShortLinkManager::$plugin->taxonomy->primeFolderNames(array_column($shortlinks, 'folderId'));
         foreach ($shortlinks as $shortLink) {
             $site = $sitesById[$shortLink->siteId] ?? null;
             $rows[] = [

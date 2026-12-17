@@ -88,6 +88,8 @@ class TaxonomyService extends Component
             ->orderBy(['f.sortOrder' => SORT_ASC, 'f.name' => SORT_ASC])
             ->all();
 
+        $this->folderNameCache += array_column($rows, 'name', 'id');
+
         return array_map(static fn(array $row): array => [
             'id' => (int)$row['id'],
             'name' => (string)$row['name'],
@@ -187,6 +189,36 @@ class TaxonomyService extends Component
         unset($names);
 
         return $result;
+    }
+
+    /**
+     * Prime the request cache for folder labels needed by a table or export.
+     *
+     * @param array<int, int|null> $folderIds
+     * @internal
+     * @since 5.31.0
+     */
+    public function primeFolderNames(array $folderIds): void
+    {
+        $missing = [];
+        foreach ($folderIds as $id) {
+            if ($id && !isset($this->folderNameCache[$id])) {
+                $missing[$id] = $id;
+            }
+        }
+
+        foreach (array_chunk($missing, 250) as $ids) {
+            $names = (new Query())
+                ->select(['id', 'name'])
+                ->from(FolderRecord::tableName())
+                ->where(['id' => $ids])
+                ->pairs();
+
+            foreach ($ids as $id) {
+                // Match the individual lookup's negative cache for deleted folders.
+                $this->folderNameCache[$id] = $names[$id] ?? '';
+            }
+        }
     }
 
     /**
