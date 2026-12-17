@@ -52,6 +52,9 @@ class ShortLink extends Element
     /** @var WeakMap<ElementQueryInterface, bool>|null Queries preparing a visible folder column. */
     private static ?WeakMap $folderColumnQueries = null;
 
+    /** @var array{int, int, array|null}|null Only during query construction. */
+    private ?array $projectedContent;
+
     // Properties
     // =========================================================================
 
@@ -650,6 +653,17 @@ class ShortLink extends Element
     /**
      * @inheritdoc
      */
+    public function __construct($config = [])
+    {
+        $this->projectedContent = $config[ShortLinkQuery::class] ?? null;
+        unset($config[ShortLinkQuery::class]);
+        parent::__construct($config);
+        unset($this->projectedContent);
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function init(): void
     {
         parent::init();
@@ -659,7 +673,15 @@ class ShortLink extends Element
 
         // If we have an ID but no content loaded yet, load it now
         if ($this->id && $this->siteId && $this->destinationUrl === null) {
-            $this->loadContent();
+            // Model init handlers can change the target or supply a destination.
+            $pair = $this->projectedContent ?? null;
+            if ($pair && $pair[0] === $this->id && $pair[1] === $this->siteId) {
+                if ($pair[2] && !$this->getIsRevision()) {
+                    $this->applyContent($pair[2]);
+                }
+            } else {
+                $this->loadContent();
+            }
         }
 
         // Normalize date values
@@ -704,13 +726,17 @@ class ShortLink extends Element
         ]);
 
         if ($contentRecord) {
-            // Override with site-specific content
-            $this->elementId = $contentRecord->elementId;
-            $this->elementType = $contentRecord->elementType;
-            $this->destinationUrl = $contentRecord->destinationUrl;
-            $this->expiredRedirectUrl = $contentRecord->expiredRedirectUrl;
-            $this->expiredMessage = $contentRecord->expiredMessage;
+            $this->applyContent($contentRecord);
         }
+    }
+
+    private function applyContent(array|ShortLinkContentRecord $content): void
+    {
+        $this->elementId = $content['elementId'];
+        $this->elementType = $content['elementType'];
+        $this->destinationUrl = $content['destinationUrl'];
+        $this->expiredRedirectUrl = $content['expiredRedirectUrl'];
+        $this->expiredMessage = $content['expiredMessage'];
     }
 
     /**

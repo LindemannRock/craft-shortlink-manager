@@ -8,11 +8,15 @@
 
 namespace lindemannrock\shortlinkmanager\elements\db;
 
+use Craft;
 use craft\db\Query;
 use craft\elements\db\ElementQuery;
+use craft\events\PopulateElementEvent;
 use craft\helpers\Db;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
+use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
+use yii\base\Event;
 
 /**
  * ShortLinkQuery element query
@@ -24,6 +28,8 @@ use lindemannrock\shortlinkmanager\ShortLinkManager;
  */
 class ShortLinkQuery extends ElementQuery
 {
+    private const CONTENT_BATCH_SIZE = 250;
+
     // Properties
     // =========================================================================
 
@@ -200,6 +206,82 @@ class ShortLinkQuery extends ElementQuery
     {
         $this->tagSlug = $value;
         return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function populate($rows): array
+    {
+        // Class-level handlers run after instance handlers and may still replace the row.
+        if ($this->asArray || !$rows || $this->elementType !== ShortLink::class ||
+            Event::hasHandlers($this, self::EVENT_BEFORE_POPULATE_ELEMENT)) {
+            return parent::populate($rows);
+        }
+
+        $pairs = [];
+        $content = [];
+        $sites = Craft::$app->getSites();
+        $joined = $this->select === ['**' => '**'] && $this->queryCacheDuration === null &&
+            !$this->hasEventHandlers(self::EVENT_AFTER_PREPARE) && !$this->hasEventHandlers(self::EVENT_BEFORE_PREPARE);
+        foreach ($rows as $row) {
+            if (($row['destinationUrl'] ?? '') !== '' || empty($row['id']) || !empty($row['revisionId'])) {
+                continue;
+            }
+
+            // Element::init() defaults an omitted site to the primary site.
+            $id = (int)$row['id'];
+            $siteId = (int)($row['siteId'] ?? $sites->getPrimarySite()->id);
+            if (!$this->ignorePlaceholders && isset($row['siteId']) && Craft::$app->getElements()->getPlaceholderElement($id, $siteId)) {
+                continue;
+            }
+
+            $key = "$id:$siteId";
+            // Craft casts an empty string to null before init(). Only the
+            // default join proves whether the stored destination is empty
+            // or the site row is absent (destinationUrl is NOT NULL).
+            if ($joined && isset($row['siteId']) && array_key_exists('destinationUrl', $row)) {
+                $content[$key] = [$id, $siteId, isset($row['destinationUrl']) ? $row : null];
+            } else {
+                $content[$key] = [$id, $siteId, null];
+                $pairs[$key] = ['shortLinkId' => $id, 'siteId' => $siteId];
+            }
+        }
+
+        if (!$content) {
+            return parent::populate($rows);
+        }
+
+        foreach (array_chunk($pairs, self::CONTENT_BATCH_SIZE) as $chunk) {
+            $records = (new Query())
+                ->select(['shortLinkId', 'siteId', 'elementId', 'elementType', 'destinationUrl', 'expiredRedirectUrl', 'expiredMessage'])
+                ->from(ShortLinkContentRecord::tableName())
+                ->where(['in', ['shortLinkId', 'siteId'], $chunk])
+                ->all();
+            foreach ($records as $record) {
+                $content[$record['shortLinkId'] . ':' . $record['siteId']][2] = $record;
+            }
+        }
+
+        // Supply the element through Craft's replacement hook, keeping both
+        // event rows and the model's init event faithful to the projection.
+        $hydrate = static function(PopulateElementEvent $event) use ($content, $sites): void {
+            $row = $event->row;
+            if (isset($event->element) || ($row['destinationUrl'] ?? '') !== '' || empty($row['id'])) {
+                return;
+            }
+            $siteId = $row['siteId'] ?? $sites->getPrimarySite()->id;
+            $pair = $content[$row['id'] . ':' . $siteId] ?? null;
+            if ($pair) {
+                $event->element = new ShortLink($row + [self::class => $pair]);
+            }
+        };
+        $this->on(self::EVENT_BEFORE_POPULATE_ELEMENT, $hydrate);
+        try {
+            return parent::populate($rows);
+        } finally {
+            $this->off(self::EVENT_BEFORE_POPULATE_ELEMENT, $hydrate);
+        }
     }
 
     /**
