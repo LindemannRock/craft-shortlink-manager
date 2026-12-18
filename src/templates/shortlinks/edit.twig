@@ -98,61 +98,63 @@
 {% endif %}
 
 {% block actionButton %}
-    {% if shortLink.id %}
-        <div class="preview-btn-container btngroup">
-            {% set viewLabel = shortlinkHelper.displayName %}
-            <a href="{{ shortLink.getUrl() }}" target="_blank" class="btn">{{ 'View'|t('shortlink-manager') }}</a>
-            <button type="button" class="btn menubtn"></button>
+    <div class="flex">
+        {% if shortLink.id %}
+            <div class="preview-btn-container btngroup">
+                {% set viewLabel = shortlinkHelper.displayName %}
+                <a href="{{ shortLink.getUrl() }}" target="_blank" class="btn">{{ 'View'|t('shortlink-manager') }}</a>
+                <button type="button" class="btn menubtn"></button>
+                <div class="menu">
+                    <ul role="listbox">
+                        <li>
+                            <a role="option" tabindex="0" href="{{ shortLink.getUrl() }}" target="_blank">
+                                {{ viewLabel }}
+                            </a>
+                        </li>
+                        {% if shortLink.qrCodeEnabled %}
+                            <li>
+                                <a role="option" tabindex="0" href="{{ shortLink.getQrCodeUrl() }}" target="_blank">
+                                    {{ "QR Code Image"|t('shortlink-manager') }}
+                                </a>
+                            </li>
+                            <li>
+                                <a role="option" tabindex="0" href="{{ shortLink.getQrCodeDisplayUrl() }}" target="_blank">
+                                    {{ "QR Code Page"|t('shortlink-manager') }}
+                                </a>
+                            </li>
+                        {% endif %}
+                    </ul>
+                </div>
+            </div>
+        {% endif %}
+        <div class="btngroup submit">
+            <button type="submit" class="btn submit">{{ "Save"|t('shortlink-manager') }}</button>
+            <button type="button" class="btn submit menubtn"></button>
             <div class="menu">
                 <ul role="listbox">
                     <li>
-                        <a role="option" tabindex="0" href="{{ shortLink.getUrl() }}" target="_blank">
-                            {{ viewLabel }}
+                        <a class="formsubmit" role="option" tabindex="0" data-redirect="{{ url('shortlink-manager/shortlinks/{id}', {site: currentSite.handle})|hash }}">
+                            <span class="label">{{ 'Save and continue editing'|t('shortlink-manager') }}</span>
+                            <span class="shortcut" id="save-shortcut"></span>
                         </a>
                     </li>
-                    {% if shortLink.qrCodeEnabled %}
-                        <li>
-                            <a role="option" tabindex="0" href="{{ shortLink.getQrCodeUrl() }}" target="_blank">
-                                {{ "QR Code Image"|t('shortlink-manager') }}
-                            </a>
-                        </li>
-                        <li>
-                            <a role="option" tabindex="0" href="{{ shortLink.getQrCodeDisplayUrl() }}" target="_blank">
-                                {{ "QR Code Page"|t('shortlink-manager') }}
-                            </a>
-                        </li>
-                    {% endif %}
                 </ul>
             </div>
         </div>
-    {% endif %}
-    <div class="btngroup submit">
-        <button type="submit" class="btn submit">{{ "Save"|t('shortlink-manager') }}</button>
-        <button type="button" class="btn submit menubtn"></button>
-        <div class="menu">
-            <ul role="listbox">
-                <li>
-                    <a class="formsubmit" role="option" tabindex="0" data-redirect="{{ url('shortlink-manager/shortlinks/{id}', {site: currentSite.handle})|hash }}">
-                        <span class="label">{{ 'Save and continue editing'|t('shortlink-manager') }}</span>
-                        <span class="shortcut" id="save-shortcut"></span>
-                    </a>
-                </li>
-            </ul>
-        </div>
+        {% if shortLink.id and currentUser.can('shortLinkManager:deleteLinks') %}
+            <button type="button" id="action-btn" class="btn menubtn action-btn hairline-dark m" title="{{ 'Actions'|t('shortlink-manager') }}" aria-controls="action-menu" aria-label="{{ 'Actions'|t('shortlink-manager') }}" data-disclosure-trigger="true" aria-expanded="false"></button>
+            <div id="action-menu" class="menu menu--disclosure">
+                <ul>
+                    <li>
+                        <button class="menu-item error formsubmit" data-destructive data-action="shortlink-manager/shortlinks/delete" data-params='{"id":{{ shortLink.id }}}' data-confirm="{{ 'Are you sure you want to delete this entry?'|t('shortlink-manager') }}" data-redirect="{{ 'shortlink-manager/shortlinks'|hash }}" data-headers='{"Accept":"application/json"}'>
+                            <span class="icon">{{ svg('@app/icons/trash.svg') }}</span>
+                            <span class="menu-item-label">{{ "Delete"|t('shortlink-manager') }}</span>
+                        </button>
+                    </li>
+                </ul>
+            </div>
+        {% endif %}
     </div>
-    {% if shortLink.id and currentUser.can('shortLinkManager:deleteLinks') %}
-        <button type="button" id="action-btn" class="btn menubtn action-btn hairline-dark m" title="{{ 'Actions'|t('shortlink-manager') }}" aria-controls="action-menu" aria-label="{{ 'Actions'|t('shortlink-manager') }}" data-disclosure-trigger="true" aria-expanded="false"></button>
-        <div id="action-menu" class="menu menu--disclosure">
-            <ul>
-                <li>
-                    <button class="menu-item error formsubmit" data-destructive data-action="shortlink-manager/shortlinks/delete" data-params='{"id":{{ shortLink.id }}}' data-confirm="{{ 'Are you sure you want to delete this entry?'|t('shortlink-manager') }}" data-redirect="{{ 'shortlink-manager/shortlinks'|hash }}" data-headers='{"Accept":"application/json"}'>
-                        <span class="icon">{{ svg('@app/icons/trash.svg') }}</span>
-                        <span class="menu-item-label">{{ "Delete"|t('shortlink-manager') }}</span>
-                    </button>
-                </li>
-            </ul>
-        </div>
-    {% endif %}
 {% endblock %}
 
 {# Display validation errors summary before content #}

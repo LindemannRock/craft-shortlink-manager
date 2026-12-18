@@ -11,10 +11,12 @@
 ] %}
 
 {% block actionButton %}
-    <div class="btngroup submit">
-        <button type="submit" class="btn submit">{{ "Save"|t('shortlink-manager') }}</button>
+    <div class="flex">
+        <div class="btngroup submit">
+            <button type="submit" class="btn submit">{{ "Save"|t('shortlink-manager') }}</button>
+        </div>
+        <a class="btn" href="{{ url('shortlink-manager/taxonomy', { view: 'folders' }) }}">{{ "Cancel"|t('shortlink-manager') }}</a>
     </div>
-    <a class="btn" href="{{ url('shortlink-manager/taxonomy', { view: 'folders' }) }}">{{ "Cancel"|t('shortlink-manager') }}</a>
 {% endblock %}
 
 {% block content %}
