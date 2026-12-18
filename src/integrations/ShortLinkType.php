@@ -142,6 +142,7 @@ class ShortLinkType extends BaseElementLinkType
             'single' => true,
             'showSiteMenu' => false,
             'modalSettings' => [
+                'context' => 'modal',
                 'defaultSiteId' => $currentSite->id,
                 'criteria' => [
                     'siteId' => $currentSite->id,

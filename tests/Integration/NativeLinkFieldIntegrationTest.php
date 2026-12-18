@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace lindemannrock\shortlinkmanager\tests\Integration;
 
 use Craft;
+use craft\fields\Link;
 use lindemannrock\shortlinkmanager\elements\db\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\integrations\ShortLinkType;
@@ -24,6 +25,39 @@ use yii\base\Event;
  */
 final class NativeLinkFieldIntegrationTest extends TestCase
 {
+    public function testNativeLinkSelectorKeepsFieldSettingsAndUsesModalContextForChooser(): void
+    {
+        $field = new Link([
+            'types' => ['url', 'shortLink'],
+            'typeSettings' => ['shortLink' => ['sources' => ['vanity']]],
+        ]);
+        $type = $field->getLinkTypes()['shortLink'];
+        $view = Craft::$app->getView();
+        $mode = $view->getTemplateMode();
+        $view->startJsBuffer();
+        try {
+            $view->setTemplateMode('cp');
+            $type->inputHtml($field, null, 'destination');
+        } finally {
+            $js = $view->clearJsBuffer(false);
+            $view->setTemplateMode($mode);
+        }
+
+        self::assertIsString($js);
+        self::assertSame(1, preg_match('/new Craft\.BaseElementSelectInput\((\{.*?\})\);/s', $js, $matches));
+        $input = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+        $siteId = Craft::$app->getSites()->getCurrentSite()->id;
+        self::assertSame('field', $input['context']);
+        self::assertSame(['vanity'], $input['sources']);
+        self::assertSame(['status' => 'enabled', 'siteId' => $siteId], $input['criteria']);
+        self::assertTrue($input['single']);
+        self::assertSame(1, $input['limit']);
+        self::assertFalse($input['showSiteMenu']);
+        self::assertSame($siteId, $input['modalSettings']['defaultSiteId']);
+        self::assertSame(['siteId' => $siteId], $input['modalSettings']['criteria']);
+        self::assertSame('modal', $input['modalSettings']['context'] ?? null);
+    }
+
     public function testNativeLinkTypeFormatsAndResolvesShortLinkValue(): void
     {
         $shortLink = $this->seedShortLink([
