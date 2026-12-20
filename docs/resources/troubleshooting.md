@@ -12,6 +12,12 @@ Craft remembers the URL on each Link field value after you first render it. If y
 
 If the URL is correct but the label still shows the old title, check whether the editor entered a custom label. Clear it to use the short link’s current title. If another process made the change, start a fresh request or restart the long-running worker to pick it up.
 
+## Why does a disabled short link still open its destination?
+
+Select the affected site, filter the index by **Disabled**, and reopen the link. If the switch is on or a bulk change failed to stick, update ShortLink Manager and disable the link again. Earlier versions could turn a link back on during a save. Updating preserves the switches currently stored in Craft.
+
+Test the short URL in a fresh browser session. A cached 301 or 308 can bypass Craft, so check your CDN or page cache too. A disabled link normally sends visitors to the configured 404 redirect URL. An existing [Link field](../feature-tour/integrations.md#render-a-short-link) can still display the short URL, and a QR image can still be available. Both point to the same short URL, where Craft checks the [link status](../feature-tour/shortlinks.md#link-statuses).
+
 ## Short link returns 404 or redirects to the wrong page
 
 **Check the basics first:**

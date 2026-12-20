@@ -49,10 +49,14 @@ All standard `ElementQuery` parameters work:
 
 ## Status values
 
+Use `link.status` in Twig or `$link->getStatus()` in PHP to decide whether a link is active. Craft checks two switches before the publication dates. The `enabled` property is global and `getEnabledForSite()` reads the current site’s switch. On a single-site installation, a disabled link can have `enabledForSite` set to `true` while `enabled` is `false`.
+
+Default array results expose both keys. When selecting specific columns, include both switches and the publication dates if you need to determine availability.
+
 | Status | Description |
 |--------|-------------|
 | `enabled` | Active — post date passed, not expired, element enabled |
-| `disabled` | Element is disabled |
+| `disabled` | The global switch or this site’s switch is off |
 | `pending` | Post date is in the future |
 | `expired` | Expiry date has passed |
 

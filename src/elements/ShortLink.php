@@ -990,9 +990,7 @@ class ShortLink extends Element
      */
     public function getStatus(): ?string
     {
-        // Check if enabled for the current site using Craft's built-in method
-        // This checks the elements_sites.enabled column
-        if ($this->enabled === false) {
+        if (!$this->enabled || !$this->getEnabledForSite()) {
             return self::STATUS_DISABLED;
         }
 
@@ -1594,12 +1592,6 @@ class ShortLink extends Element
             $this->authorId = $this->propagatingFrom->authorId;
             $this->postDate = $this->propagatingFrom->postDate !== null ? clone $this->propagatingFrom->postDate : null;
         }
-
-        // CRITICAL: Always set elements.enabled = true for ShortLinks
-        // We use per-site enabling (elements_sites.enabled), not global enabling
-        // Craft's default behavior sets elements.enabled=false when ANY site is disabled,
-        // which breaks our queries that check "elements.enabled AND elements_sites.enabled"
-        $this->enabled = true;
 
         // Don't save QR settings that match global defaults - only save custom values
         $settings = ShortLinkManager::$plugin->getSettings();

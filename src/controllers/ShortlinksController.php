@@ -230,9 +230,15 @@ class ShortlinksController extends Controller
         $shortLink->httpCode = $this->request->getBodyParam('httpCode')
             ?: (ShortLinkManager::$plugin->getSettings()->defaultHttpCode ?? 302);
 
-        // Use setEnabledForSite for per-site enabling (elements_sites.enabled)
-        $enabled = (bool) $this->request->getBodyParam('enabled', true);
-        $shortLink->setEnabledForSite($enabled);
+        // Craft stores a sole site's switch globally and keeps the local flag on.
+        $enabled = $this->request->getBodyParam('enabled');
+        if ($enabled !== null) {
+            if (count($shortLink->getSupportedSites()) === 1) {
+                $shortLink->enabled = (bool)$enabled;
+            } else {
+                $shortLink->setEnabledForSite((bool)$enabled);
+            }
+        }
 
         // Handle destination based on shortLinkType
         if ($shortLink->shortLinkType !== 'auto') {

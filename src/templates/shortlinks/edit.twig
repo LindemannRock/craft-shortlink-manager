@@ -353,7 +353,7 @@
             label: "Enabled"|t('shortlink-manager'),
             id: 'enabled',
             name: 'enabled',
-            on: shortLink.enabled ?? true,
+            on: shortLink.enabled and shortLink.getEnabledForSite(),
         }) }}
 
         {% if plugin.settings.passQueryParams %}

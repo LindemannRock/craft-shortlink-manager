@@ -60,7 +60,9 @@ You can change the link type later by editing the short link. Switching an exist
 | **Pending** | Post date is in the future — not yet active |
 | **Expired** | Expiry date has passed — shows expired template or `expiredRedirectUrl` |
 
-Statuses can be changed in bulk from the element index.
+To pause a campaign, turn off **Enabled** in the editor and save. For several links, select them in the index and choose **Set status → Disable**. On a multisite installation, check the selected site first. Other sites keep their own switches.
+
+Editing the destination or resaving the link leaves it paused. To resume, turn **Enabled** back on or choose **Set status → Enable**. The original dates still apply, so a link with a future post date returns to **Pending**.
 
 ## Short link URL structure
 
