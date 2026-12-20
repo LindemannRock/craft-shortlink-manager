@@ -256,16 +256,13 @@ class ShortLinkType extends BaseElementLinkType
      */
     public function validateValue(string $value, ?string &$error = null): bool
     {
-        // Parse the value to get the element ID
-        $matches = [];
-        if (!preg_match('/^{shortLink:(\d+)(@(\d+))?:url}$/', $value, $matches)) {
+        $elementId = $this->referenceId($value);
+        if ($elementId === null) {
             $error = Craft::t('shortlink-manager', 'Invalid {pluginName} format.', [
                 'pluginName' => ShortLinkManager::$plugin->getSettings()->getLowerDisplayName(),
             ]);
             return false;
         }
-
-        $elementId = $matches[1];
 
         // Use current site context for validation
         $currentSiteId = $this->detectCurrentSiteId();
@@ -284,6 +281,63 @@ class ShortLinkType extends BaseElementLinkType
         }
 
         return true;
+    }
+
+    /**
+     * Checks that every serialized ShortLink reference exists on the current site.
+     * An empty array passes. Use validateValue() for individual error messages.
+     *
+     * @param array<array-key, mixed> $values Non-string values fail validation.
+     * @since 5.31.0
+     */
+    public function validateValues(array $values): bool
+    {
+        if (!$values) {
+            return true;
+        }
+
+        $ids = [];
+        foreach ($values as $value) {
+            if (!is_string($value) || ($id = $this->referenceId($value)) === null) {
+                return false;
+            }
+
+            // Outside Craft's signed integer range, preserve database-specific
+            // scalar behavior and the order in which validation stops.
+            $id = ltrim($id, '0');
+            if ($id === '') {
+                return false;
+            }
+            if ($id > 2147483647) {
+                foreach ($values as $reference) {
+                    if (!is_string($reference) || !$this->validateValue($reference)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            $ids[$id] = $id;
+        }
+
+        $siteId = $this->detectCurrentSiteId();
+        foreach (array_chunk($ids, 250) as $batch) {
+            $found = ShortLink::find()
+                ->id($batch)
+                ->siteId($siteId)
+                ->status(null)
+                ->orderBy(null)
+                ->ids();
+            if (array_diff($batch, $found)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function referenceId(string $value): ?string
+    {
+        return preg_match('/^{shortLink:(\d+)(@(\d+))?:url}$/', $value, $matches) ? $matches[1] : null;
     }
 
     /**

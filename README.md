@@ -21,6 +21,7 @@ Advanced shortlink management with QR codes and analytics for Craft CMS.
 - **Query Pass-Through** — Forward query parameters from shortlink to destination
 - **GraphQL** — Resolve/list shortlinks and expose field-managed links for headless or SPA frontends
 - **Integrations** — SEOmatic (Content SEO source and GTM/GA4 events), Redirect Manager (auto-301 on slug change)
+- **Native Link validation** — [Check multiple ShortLink references](docs/developers/integrations.md) on the current site in one PHP call
 - **ShortLink Field** — Custom field type for attaching shortlinks to entries
 - **Custom Fields** — Add editor-managed fields to ShortLink elements via a configurable field layout
 - **Multi-Site** — Per-site destination URLs, optional custom domain

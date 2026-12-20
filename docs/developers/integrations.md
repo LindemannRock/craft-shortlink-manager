@@ -1,6 +1,22 @@
 # Integrations
 
-Wire ShortLink Manager to Redirect Manager and SEOmatic to automate link maintenance and enable client-side analytics tracking.
+Check short links in a Craft Link field, preserve old URLs with Redirect Manager or track visits with SEOmatic.
+
+## ShortLinkType::validateValues() @since(5.31.0)
+
+If your integration processes several [native Link fields](../feature-tour/integrations.md), pass their serialized ShortLink values to `ShortLinkType::validateValues(array $values): bool`. Use one site context per call. For example, given a Craft Link field named `$field` that allows ShortLink selections, you can check two references together.
+
+```php
+$provider = $field->getLinkTypes()['shortLink'];
+$values = ['{shortLink:42@1:url}', '{shortLink:73:url}'];
+$valid = $provider->validateValues($values);
+```
+
+Pass the `value` strings from serialized links. An empty array passes. A non-string, malformed reference, deleted target or missing local version makes the check fail. For an individual error message, call `$provider->validateValue($value, $error)` with a string. Craft continues to use that method for ordinary field validation.
+
+The stored `@1` in the example doesn’t select site 1. In the control panel, a posted `siteId` takes precedence over the `site` query handle, then Craft’s current site applies. Frontend and console calls use the current site. A link may render through a fallback site and still fail validation.
+
+Disabled, scheduled and expired links can pass because this check confirms existence. Keep your permission, source and publication checks separate. The provider groups equivalent IDs, including zero-padded forms, and reads up to 250 distinct IDs per query. Values beyond the signed 32-bit ID range use scalar validation in input order, so database range errors can still propagate.
 
 ## Redirect Manager
 

@@ -161,6 +161,7 @@ final class NativeLinkFieldIntegrationTest extends TestCase
         $link->destinationUrl = '';
         self::assertFalse($this->shortLinks->saveShortLink($link));
         self::assertTrue($link->hasErrors('destinationUrl'));
+        self::assertTrue($type->validateValues([$token, $other]));
         self::assertSame($cached, $type->element($token));
 
         $link->destinationUrl = 'https://example.com/retry';
@@ -247,9 +248,11 @@ final class NativeLinkFieldIntegrationTest extends TestCase
         try {
             self::assertTrue(Craft::$app->getElements()->deleteElement($link));
             self::assertTrue($type->isValueEmpty($token));
+            self::assertFalse($type->validateValues([$token]));
         } finally {
             $transaction->rollBack();
         }
+        self::assertTrue($type->validateValues([$token]));
         self::assertSame($link->getUrl(), $type->renderValue($token));
     }
 
@@ -333,9 +336,78 @@ final class NativeLinkFieldIntegrationTest extends TestCase
         }
     }
 
+    /**
+     * @since 5.31.0
+     */
+    public function testBulkValidationRejectsNonStringsAndMixedInvalidReferences(): void
+    {
+        $type = new ShortLinkType();
+        $link = $this->seedShortLink();
+        $valid = $type->normalizeValue($link);
+        $user = $this->createTestUser('bulk');
+        foreach ([null, false, $link->id, [$valid], $link, '', 'invalid', "{shortLink:$user->id:url}", '{shortLink:0:url}', '{shortLink:99999999:url}'] as $invalid) {
+            self::assertFalse($type->validateValues([$valid, $invalid, $valid]));
+        }
+        // PostgreSQL can raise SQLSTATE 22003 where MySQL returns false.
+        $outcome = static function(callable $validate): bool|string {
+            try {
+                return $validate();
+            } catch (\yii\db\Exception $e) {
+                self::assertSame('22003', (string)$e->getCode());
+                return '22003';
+            }
+        };
+        foreach (['2147483648', '9223372036854775808', str_repeat('9', 80)] as $id) {
+            $token = "{shortLink:$id:url}";
+            self::assertFalse($type->validateValues(['{shortLink:99999999:url}', $token]));
+            self::assertSame(
+                $outcome(fn() => $type->validateValue($token)),
+                $outcome(fn() => $type->validateValues([$valid, $token])),
+            );
+        }
+    }
+
+    /**
+     * @since 5.31.0
+     */
+    public function testBulkValidationBatchesDistinctIdsWithoutPopulatingElements(): void
+    {
+        $type = new ShortLinkType();
+        self::assertTrue($type->validateValues([]));
+        $tokens = [];
+        for ($i = 0; $i < 251; $i++) {
+            $link = $this->seedShortLink();
+            $tokens[] = $type->normalizeValue($link);
+        }
+        $padded = '{shortLink:' . str_repeat('0', 40) . $link->id . '@999999:url}';
+        $sizes = [];
+        $capture = static function(Event $event) use (&$sizes): void {
+            $sizes[] = count((array)$event->sender->id);
+        };
+        $observe = static function(): void {
+            self::fail('Validation populated a ShortLink.');
+        };
+        Event::on(ShortLinkQuery::class, ShortLinkQuery::EVENT_BEFORE_PREPARE, $capture);
+        Event::on(ShortLinkQuery::class, ShortLinkQuery::EVENT_AFTER_POPULATE_ELEMENT, $observe);
+        try {
+            self::assertTrue($type->validateValues([]));
+            self::assertSame([], $sizes);
+            self::assertTrue($type->validateValues([...array_fill(0, 1000, $padded), "{shortLink:$link->id:url}"]));
+            self::assertSame([1], $sizes);
+            self::assertTrue($type->validateValues([...$tokens, $padded]));
+            self::assertSame([1, 250, 1], $sizes);
+            $tokens[250] = '{shortLink:99999999:url}';
+            self::assertFalse($type->validateValues($tokens));
+        } finally {
+            Event::off(ShortLinkQuery::class, ShortLinkQuery::EVENT_BEFORE_PREPARE, $capture);
+            Event::off(ShortLinkQuery::class, ShortLinkQuery::EVENT_AFTER_POPULATE_ELEMENT, $observe);
+        }
+    }
+
     private function assertValidation(string $token, ?string $failure = null): void
     {
         $type = new ShortLinkType();
+        self::assertSame($failure === null, $type->validateValues([$token]));
         foreach ([null, 'existing'] as $initial) {
             $error = $initial;
             self::assertSame($failure === null, $type->validateValue($token, $error), $token);
