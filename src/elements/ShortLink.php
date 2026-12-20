@@ -594,6 +594,13 @@ class ShortLink extends Element
         $columns = self::$indexColumns[$elementQuery] ?? [];
         unset(self::$indexColumns[$elementQuery]);
 
+        // Craft has applied the full sort history. Resolve remaining Post Date
+        // ties before pagination without changing relevance or explicit ID order.
+        $order = $elementQuery->orderBy;
+        if (isset($order['shortlinkmanager.postDate']) && !isset($order['elements.id']) && !isset($order['id']) && !isset($order['score'])) {
+            $elementQuery->addOrderBy(['elements.id' => SORT_DESC]);
+        }
+
         // Craft enables index caching after column preparation. Traffic updates hits
         // without saving elements, so fetch live rows before ordering and pagination.
         if (isset($columns['hits']) || isset($elementQuery->orderBy['shortlinkmanager.hits'])) {

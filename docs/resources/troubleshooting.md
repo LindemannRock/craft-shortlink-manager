@@ -110,6 +110,12 @@ The queued job description shows when that specific queued row is due to run. Cr
 
 If a deployment or multiple web processes create duplicate pending cleanup rows, ShortLink Manager collapses the duplicate pending rows during bootstrap and keeps one row for the next scheduled run.
 
+## Why does the same short link appear on two pages?
+
+Links created in the same second can share a **Post Date**. In older versions, a link at the page break could appear twice while another was missing from the list or the link picker. Search for the missing link by its code before creating a replacement.
+
+Update ShortLink Manager and reopen the list or picker. When links still tie after Craft applies your sort choices, the higher ID appears first for **Post Date** ties. If you chose an **ID** sort direction, Craft keeps it. If links were added or edited while you were browsing, start again on the first page because the results may have shifted.
+
 ## Date format changes do not appear in the short links index
 
 The ShortLink Manager index uses the plugin date/time settings for its date columns, including **Post Date**, **Expiry Date**, **Date Created**, and **Date Updated**.
