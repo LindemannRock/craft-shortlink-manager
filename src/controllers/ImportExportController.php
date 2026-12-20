@@ -128,7 +128,7 @@ class ImportExportController extends Controller
                 'elementId' => $shortLink->elementId,
                 'elementType' => $shortLink->elementType,
                 'httpCode' => $shortLink->httpCode,
-                'enabled' => $shortLink->getEnabledForSite($shortLink->siteId) ? '1' : '0',
+                'enabled' => $shortLink->enabled && $shortLink->getEnabledForSite() ? '1' : '0',
                 'siteId' => $shortLink->siteId,
                 'siteHandle' => $site?->handle,
                 'folder' => ShortLinkManager::$plugin->taxonomy->getFolderNameById($shortLink->folderId) ?? '',

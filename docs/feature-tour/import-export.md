@@ -32,7 +32,7 @@ Click **Export CSV** to download your short links. The export covers every site 
 | `elementId` | Linked Craft element ID (field-managed links only) |
 | `elementType` | Linked element class. Import accepts full element class names and aliases such as `entry`, `asset`, `category`, `product`, and `variant`; Commerce aliases are only useful when Craft Commerce is installed. Use `destinationUrl` for user profile or tag archive URLs. |
 | `httpCode` | HTTP redirect status (e.g., `301`, `302`) |
-| `enabled` | `1` or `0` |
+| `enabled` | `1` when the link is enabled both globally and on this site, otherwise `0` |
 | `siteId` | Numeric site ID |
 | `siteHandle` | Site handle (e.g., `default`, `en`) |
 | `folder` | Folder name (empty if unassigned) |
@@ -49,6 +49,10 @@ Click **Export CSV** to download your short links. The export covers every site 
 | `qrLogoId` | Asset ID for QR logo (empty if none) |
 | `postDate` | Post date |
 | `dateExpired` | Expiry date (empty if not set) |
+
+If you disable a link globally, every exported row for that link shows `0`, even on sites where the local switch is on. If you disable it only on one site, the other sites keep their own settings. The CSV has one switch per row, so a copy preserves which sites are enabled but cannot tell you which switch turned a site off.
+
+**Check the dates separately.** A scheduled or expired link with both switches on still exports `1`. Use `postDate` and `dateExpired` to check when it can redirect.
 
 The export filename is generated automatically using the plugin's standard filename pattern (e.g., `shortlink-manager-export-2026-01-15-143000.csv`).
 

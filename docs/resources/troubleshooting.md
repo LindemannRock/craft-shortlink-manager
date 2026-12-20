@@ -285,6 +285,12 @@ Numeric settings such as QR cache duration, device detection cache duration, QR 
 
 If a settings save fails, keep the submitted form open and check the inline field errors. ShortLink Manager validates the posted values before saving and does not partially save invalid settings.
 
+## Why did a disabled link start redirecting after I copied it from CSV?
+
+Older exports could show `enabled` as `1` when the site switch was on but the link was disabled globally. Disable the copy on any affected sites. Updating the plugin leaves existing files and imported links unchanged.
+
+For a fresh copy, export the original again and check that each site you want to keep disabled shows `0`. Map the **Enabled** column during import. If you skip it, imported rows default to enabled. Use a new code because the [import wizard](../feature-tour/import-export.md) skips existing codes.
+
 ## Why is my imported short link disabled on another site?
 
 A destination can appear in the editor even when the link is disabled. Check that the CSV included a row for that site, then check **Import History** for failures. The site must be enabled in ShortLink Manager and you need Craft’s **Edit site** permission when you submit the import.
