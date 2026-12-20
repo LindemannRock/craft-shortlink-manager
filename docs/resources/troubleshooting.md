@@ -311,6 +311,10 @@ SHORTLINK_BASE_URL=https://links.example.com
 
 This only changes generated URLs (copy buttons, QR codes, exports). The actual routes still need to be served by Craft — ensure the short domain points to your Craft installation.
 
+## Why does a list of short links run so many user queries?
+
+By default, each read of `link.author` or `link.getAuthor()` looks up the assigned user again. If you display authors in a loop, [load authors with the links](../developers/element-queries.md#show-authors-in-a-list) using `.with(['author'])` before `.all()`. Leave it out if you only display the code or need to see user edits made later in the same request.
+
 ## A duplicate has no author or is missing from enabled links
 
 Older versions could lose the author or post date when saving a copy across multiple sites. This could happen after someone cleared the original author or an integration reset the post date while duplicating the link.

@@ -14,6 +14,7 @@ use craft\elements\actions\Delete;
 use craft\elements\actions\Duplicate;
 use craft\elements\actions\Restore;
 use craft\elements\actions\SetStatus;
+use craft\elements\db\EagerLoadPlan;
 use craft\elements\db\ElementQueryInterface;
 use craft\elements\User;
 use craft\helpers\DateTimeHelper;
@@ -29,6 +30,7 @@ use lindemannrock\shortlinkmanager\elements\actions\ClearFolderAction;
 use lindemannrock\shortlinkmanager\elements\actions\ClearTagsAction;
 use lindemannrock\shortlinkmanager\elements\actions\RemoveTagsAction;
 use lindemannrock\shortlinkmanager\elements\actions\SetFolderAction;
+use lindemannrock\shortlinkmanager\elements\db\AuthorLoadPlan;
 use lindemannrock\shortlinkmanager\elements\db\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\records\ShortLinkRecord;
@@ -39,6 +41,7 @@ use yii\validators\RequiredValidator;
 /**
  * ShortLink element
  *
+ * @property-read User|null $author
  * @property-read string $url
  * @property-read \craft\base\ElementInterface|null $linkedElement
  * @since 5.0.0
@@ -54,6 +57,9 @@ class ShortLink extends Element
 
     /** @var array{int, int, array|null}|null Only during query construction. */
     private ?array $projectedContent;
+
+    private ?int $loadedAuthorId = null;
+    private ?User $loadedAuthor = null;
 
     // Properties
     // =========================================================================
@@ -1037,12 +1043,46 @@ class ShortLink extends Element
     }
 
     /**
+     * @inheritdoc
+     */
+    public function setEagerLoadedElements(string $handle, array $elements, EagerLoadPlan $plan): void
+    {
+        if ($plan instanceof AuthorLoadPlan && $handle === 'author') {
+            // Element::__get would otherwise expose an ElementCollection.
+            $this->loadedAuthorId = $this->authorId;
+            $author = $elements[0] ?? null;
+            $this->loadedAuthor = $author instanceof User ? $author : null;
+            return;
+        }
+
+        parent::setEagerLoadedElements($handle, $elements, $plan);
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function __clone()
+    {
+        parent::__clone();
+        $this->loadedAuthorId = null;
+        $this->loadedAuthor = null;
+    }
+
+    /**
      * Get the author user element
      *
      * @return User|null
      */
     public function getAuthor(): ?User
     {
+        if ($this->loadedAuthorId !== null) {
+            if ($this->loadedAuthorId === $this->authorId) {
+                return $this->loadedAuthor;
+            }
+            $this->loadedAuthorId = null;
+            $this->loadedAuthor = null;
+        }
+
         if ($this->authorId) {
             return User::find()->id($this->authorId)->one();
         }

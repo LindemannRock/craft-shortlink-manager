@@ -33,13 +33,14 @@ final class DuplicateMetadataTest extends TestCase
     {
         foreach ([1, 8] as $site) {
             foreach (['native', 'undated', 'inherit', 'replace', 'author', 'date', 'both', 'guest'] as $case) {
-                yield "$site $case" => [$site, $case];
+                yield "$site $case" => [$site, $case, false];
+                yield "$site $case with author" => [$site, $case, true];
             }
         }
     }
 
     #[DataProvider('copies')]
-    public function testDuplicateSharesResolvedMetadataAcrossSites(int $site, string $case): void
+    public function testDuplicateSharesResolvedMetadataAcrossSites(int $site, string $case, bool $eager): void
     {
         $identity = Craft::$app->getUser();
         $previous = $identity->getIdentity();
@@ -53,12 +54,12 @@ final class DuplicateMetadataTest extends TestCase
             $source->authorId = null;
             self::assertTrue($this->shortLinks->saveShortLink($source));
         }
-        $source = $this->reload($source->id, $site);
+        $source = $this->reload($source->id, $site, $eager);
         self::assertSame($case === 'native' ? null : $writer->id, $source->getAuthor()?->id);
         if ($case === 'undated') {
             $source->postDate = null;
             self::assertTrue($this->shortLinks->saveShortLink($source));
-            $source = $this->reload($source->id, $site);
+            $source = $this->reload($source->id, $site, $eager);
             self::assertNull($source->postDate);
         }
         $replacement = $case === 'replace' ? $this->createTestUser(self::MARKER)->id : null;
@@ -91,7 +92,7 @@ final class DuplicateMetadataTest extends TestCase
             Event::on(ShortLink::class, ShortLink::EVENT_AFTER_SAVE, $observe);
             $start = time();
             if ($case === 'native') {
-                self::assertTrue((new Duplicate())->performAction(ShortLink::find()->siteId($site)->id($source->id)));
+                self::assertTrue((new Duplicate())->performAction(ShortLink::find()->siteId($site)->id($source->id)->with($eager ? ['author'] : null)));
                 $copy = ShortLink::find()->siteId($site)->slug($source->slug . '-1')->status(null)->one();
                 self::assertInstanceOf(ShortLink::class, $copy);
             } else {
@@ -175,9 +176,9 @@ final class DuplicateMetadataTest extends TestCase
         }
     }
 
-    private function reload(int $id, int $site): ShortLink
+    private function reload(int $id, int $site, bool $eager = false): ShortLink
     {
-        $link = ShortLink::find()->id($id)->siteId($site)->status(null)->one();
+        $link = ShortLink::find()->id($id)->siteId($site)->status(null)->with($eager ? ['author'] : null)->one();
         self::assertInstanceOf(ShortLink::class, $link);
         return $link;
     }

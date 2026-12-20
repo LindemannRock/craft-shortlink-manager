@@ -37,6 +37,7 @@ use lindemannrock\base\helpers\CpNavHelper;
 use lindemannrock\base\helpers\PluginHelper;
 use lindemannrock\logginglibrary\LoggingLibrary;
 use lindemannrock\logginglibrary\traits\LoggingTrait;
+use lindemannrock\shortlinkmanager\elements\db\AuthorLoadPlan;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\gql\queries\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\gql\types\ShortLinkType as GqlShortLinkType;
@@ -208,6 +209,8 @@ class ShortLinkManager extends Plugin
                 $event->types[] = \lindemannrock\shortlinkmanager\elements\ShortLink::class;
             }
         );
+
+        Event::on(Elements::class, Elements::EVENT_BEFORE_EAGER_LOAD_ELEMENTS, AuthorLoadPlan::onBeforeEagerLoad(...));
 
         // Register field type
         Event::on(

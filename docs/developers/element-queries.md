@@ -119,6 +119,24 @@ Available order columns: `slug`, `shortlinkmanager.hits`, `shortlinkmanager.date
 {% endpaginate %}
 ```
 
+## Show authors in a list
+
+If you show the author beside each code, add `.with(['author'])` before fetching the links. Craft groups the results by site. ShortLink Manager looks up the distinct author IDs in each group together, so reading an author again inside the loop costs no extra user query.
+
+```twig
+{% set links = craft.shortLinkManager.shortLinks().with(['author']).limit(40).all() %}
+{% for link in links %}
+    {% set writer = link.author %}
+    <p>{{ link.code }} — {{ writer ? writer.fullName : 'No author' }}</p>
+{% endfor %}
+```
+
+In PHP, use `ShortLink::find()->with(['author'])->all()`. Both `$link->author` and `$link->getAuthor()` return a single Craft user or `null` when the author is unset or unavailable. The lookup uses the same site and status defaults as an ordinary user lookup.
+
+Each link holds its own snapshot, including a missing result. If you edit a user and need the latest values, fetch the links again or leave out `with(['author'])` for a fresh lookup on each access. Reading a changed or cleared `authorId` discards the old snapshot. Clones also start with ordinary lookups.
+
+Use the plain `author` handle on element results. Include `shortlinkmanager.authorId` if you select columns yourself. Arrays, IDs and counts do not load users. Aliases, nested paths, custom criteria and a custom field named `author` keep Craft's usual behavior.
+
 ## ShortLink element properties
 
 Properties available on a `ShortLink` element in Twig:
@@ -126,6 +144,7 @@ Properties available on a `ShortLink` element in Twig:
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `int` | Element ID |
+| `author` | `User\|null` | [Author user](#show-authors-in-a-list) |
 | `authorId` | `int\|null` | Author user ID |
 | `code` | `string` | The short code (as entered) |
 | `slug` | `string` | The URL slug (sanitized code) |
