@@ -311,6 +311,12 @@ SHORTLINK_BASE_URL=https://links.example.com
 
 This only changes generated URLs (copy buttons, QR codes, exports). The actual routes still need to be served by Craft — ensure the short domain points to your Craft installation.
 
+## A duplicate has no author or is missing from enabled links
+
+Older versions could lose the author or post date when saving a copy across multiple sites. This could happen after someone cleared the original author or an integration reset the post date while duplicating the link.
+
+Update ShortLink Manager to protect new copies. For an existing copy, clear any status filter, find the copy by its code, and open it. Check **Author** and **Post Date** before saving. Choose the intended publication time carefully, especially for scheduled links. These values apply across sites.
+
 ## A duplicated short link works only on the site where I copied it
 
 If the original works across sites but the copy sends visitors to the homepage or your configured fallback, check the copy on a site where it fails.

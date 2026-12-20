@@ -106,12 +106,16 @@ From the element index, select links and use the action menu:
 
 - **Enable / Disable** — toggle active status
 - **Delete** — permanently delete selected links
-- **Duplicate** — clone links with new auto-generated codes
+- **Duplicate** — create a copy of each selected link with a unique code
 - **Set Folder** — move selected links into a chosen folder (replaces any existing folder assignment)
 - **Clear Folder** — remove the folder assignment from selected links
 - **Add Tags** — append tags to selected links without removing existing tags
 - **Remove Tags** — remove specific tags from selected links
 - **Clear Tags** — remove all tags from selected links
+
+A duplicate keeps the original **Author** and **Post Date**, including a future publication date. If the original has no author, Craft lists you as the author of the copy. A missing post date defaults to the time you duplicate the link.
+
+On multisite installations, the copy shares one code, author, and post date across sites. Each site keeps its own destination.
 
 ## Sorting and filtering
 

@@ -1544,10 +1544,12 @@ class ShortLink extends Element
      */
     public function beforeSave(bool $isNew): bool
     {
-        // Craft clones each localized original without revalidating it. Use the main
-        // copy's unique slug before Craft writes this variant to elements_sites.
+        // Craft skips validation on localized clones. Carry the initiating copy's
+        // unique slug and resolved shared values into save events and storage.
         if ($this->duplicateOf && $this->propagatingFrom instanceof self && !$this->getIsDraft() && !$this->getIsRevision()) {
             $this->slug = $this->propagatingFrom->slug;
+            $this->authorId = $this->propagatingFrom->authorId;
+            $this->postDate = $this->propagatingFrom->postDate !== null ? clone $this->propagatingFrom->postDate : null;
         }
 
         // CRITICAL: Always set elements.enabled = true for ShortLinks
