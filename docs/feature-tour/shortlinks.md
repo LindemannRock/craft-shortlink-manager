@@ -62,7 +62,13 @@ You can change the link type later by editing the short link. Switching an exist
 
 To pause a campaign, turn off **Enabled** in the editor and save. For several links, select them in the index and choose **Set status → Disable**. On a multisite installation, check the selected site first. Other sites keep their own switches.
 
-Editing the destination or resaving the link leaves it paused. To resume, turn **Enabled** back on or choose **Set status → Enable**. The original dates still apply, so a link with a future post date returns to **Pending**.
+To resume on one site, select that site, open the link, turn **Enabled** on and save. Sites that are already live stay live. The original dates still apply, so a link with a future post date returns to **Pending**.
+
+A link can also be paused globally. For example, you might have disabled it before adding a second site, or created it with `enabled: false`. Editing the destination while the switch stays off preserves each site’s saved preference.
+
+**The first time you turn a globally paused link back on in the editor, only the selected site is enabled.** This clears any saved on switches on other sites, including sites you can’t edit. To resume there too, have someone with access enable each site in turn.
+
+Use the editor when only one site should go live. **Set status → Enable** in the index can also publish the link on other sites whose saved switches are on.
 
 ## Short link URL structure
 

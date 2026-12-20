@@ -13,11 +13,14 @@ namespace lindemannrock\shortlinkmanager\tests\Integration;
 use Craft;
 use craft\elements\actions\SetStatus;
 use craft\fields\data\LinkData;
+use lindemannrock\shortlinkmanager\controllers\ShortlinksController;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\integrations\ShortLinkType;
+use lindemannrock\shortlinkmanager\ShortLinkManager;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use lindemannrock\shortlinkmanager\variables\ShortLinkManagerVariable;
 use PHPUnit\Framework\Attributes\TestWith;
+use yii\web\Response;
 
 /**
  * @since 5.31.0
@@ -40,20 +43,8 @@ final class ShortLinkEnablementTest extends TestCase
         }
         if ($creator === 'twig') {
             $options += ['type' => 'vanity', 'code' => 'sl-test-creation'];
-            $result = new \ArrayObject();
-            Craft::$app->view->renderString(
-                '{% do result.append(craft.shortLinkManager.create(options)) %}',
-                ['options' => $options, 'result' => $result],
-            );
-            $link = $result[0];
-        } elseif ($creator === 'variable') {
-            $link = (new ShortLinkManagerVariable())->create($options);
-        } else {
-            $link = $this->shortLinks->createShortLink($options);
         }
-
-        self::assertInstanceOf(ShortLink::class, $link);
-        $this->trackShortLinkForCleanup($link);
+        $link = $this->createLink($creator, $options);
         $expected = $enabled ?? true;
         self::assertSame($expected, $link->enabled);
         self::assertTrue($link->getEnabledForSite());
@@ -70,6 +61,215 @@ final class ShortLinkEnablementTest extends TestCase
             $fresh = $this->assertStoredState($link->id, $site, $expected, true);
             self::assertSame($link->code, $fresh->code);
             self::assertSame($options['url'], $fresh->destinationUrl);
+        }
+    }
+
+    private function createLink(string $creator, array $options): ShortLink
+    {
+        if ($creator === 'twig') {
+            $result = new \ArrayObject();
+            Craft::$app->view->renderString(
+                '{% do result.append(craft.shortLinkManager.create(options)) %}',
+                ['options' => $options, 'result' => $result],
+            );
+            $link = $result[0];
+        } elseif ($creator === 'variable') {
+            $link = (new ShortLinkManagerVariable())->create($options);
+        } else {
+            $link = $this->shortLinks->createShortLink($options);
+        }
+
+        self::assertInstanceOf(ShortLink::class, $link);
+        $this->trackShortLinkForCleanup($link);
+        return $link;
+    }
+
+    #[TestWith(['twig', 0])]
+    #[TestWith(['variable', 1])]
+    #[TestWith(['service', 0])]
+    public function testEditorReopensOnlyTheChosenSite(string $creator, int $index): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $site = $sites[$index] ?? $sites[0];
+        $link = $this->createLink($creator, ['siteId' => $site, 'url' => 'https://example.org/original', 'enabled' => false]);
+        foreach ($sites as $id) {
+            $this->assertStoredState($link->id, $id, false, true);
+        }
+        $saved = $this->submitEditor($link, false, true);
+        self::assertTrue($saved->enabled);
+        foreach ($sites as $id) {
+            $this->assertStoredState($link->id, $id, true, $site === $id);
+            if ($site !== $id) {
+                self::assertNull($saved->getEnabledForSite($id));
+            }
+        }
+        if (isset($sites[1])) {
+            $other = $sites[1 - $index];
+            $sibling = $this->assertStoredState($link->id, $other, true, false);
+            $this->submitEditor($sibling, false, true);
+            self::assertTrue($this->shortLinks->saveShortLink($saved));
+            foreach ([true, false, false, true] as $enabled) {
+                $fresh = ShortLink::find()->id($link->id)->siteId($site)->status(null)->one();
+                $this->submitEditor($fresh, $fresh->getEnabledForSite(), $enabled);
+                $this->assertStoredState($link->id, $site, true, $enabled);
+                $this->assertStoredState($link->id, $other, true, true);
+            }
+        }
+    }
+
+    public function testEditorPreservesDormantChoicesAndStaleSwitches(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $link = $this->createLink('service', ['siteId' => $sites[0], 'url' => 'https://example.org/original', 'enabled' => false]);
+        if (isset($sites[2])) {
+            $other = $this->assertStoredState($link->id, $sites[2], false, true);
+            $other->setEnabledForSite(false);
+            self::assertTrue($this->shortLinks->saveShortLink($other));
+        }
+        $this->submitEditor($link, false, false);
+        $saved = $this->assertStoredState($link->id, $sites[0], false, true);
+        self::assertSame('https://example.org/edited', $saved->destinationUrl);
+        if (!isset($sites[1])) {
+            return;
+        }
+        $saved->enabled = true;
+        self::assertTrue($this->shortLinks->saveShortLink($saved));
+        $this->submitEditor($saved, false, false);
+        foreach ($sites as $id) {
+            $this->assertStoredState($link->id, $id, true, $id !== ($sites[2] ?? null));
+        }
+        $saved->enabled = false;
+        self::assertTrue($this->shortLinks->saveShortLink($saved));
+        $this->submitEditor($saved, true, true);
+        $this->assertStoredState($link->id, $sites[0], false, true);
+        $this->submitEditor($saved, false, true);
+        foreach ($sites as $id) {
+            $this->assertStoredState($link->id, $id, true, $id === $sites[0]);
+        }
+    }
+
+    public function testEditorReopeningRollsBackWithItsPropagation(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $link = $this->createLink('service', ['siteId' => $sites[0], 'url' => 'https://example.org/original', 'enabled' => count($sites) === 1]);
+        // The dedicated single-site fixture starts before Craft adds any variants.
+        if (count($sites) === 1) {
+            self::assertSame(constant('CRAFT_BASE_PATH'), $_SERVER['SHORTLINK_MANAGER_TEST_PROJECT_ROOT'] ?? null);
+            self::assertMatchesRegularExpression('~/shortlink-manager-fixture-[a-f0-9]{16}$~', constant('CRAFT_BASE_PATH'));
+            $this->submitEditor($link, true, false);
+            $this->assertStoredState($link->id, $sites[0], false, true);
+            $site = new \craft\models\Site([
+                'name' => 'Editor expansion',
+                'handle' => 'editorExpansion',
+                'language' => 'de-DE',
+                'baseUrl' => 'https://de.example.org/',
+                'groupId' => Craft::$app->sites->getPrimarySite()->groupId,
+            ]);
+            self::assertTrue(Craft::$app->sites->saveSite($site));
+            try {
+                self::assertTrue(Craft::$app->getIsMultiSite(true));
+                self::assertTrue(Craft::$app->getIsMultiSite(true, true));
+                self::assertSame([$sites[0]], array_map('intval', (new \craft\db\Query())
+                    ->select('siteId')->from('{{%elements_sites}}')->where(['elementId' => $link->id])->column()));
+                $this->submitEditor($link, false, true);
+                $this->assertStoredState($link->id, $sites[0], true, true);
+                $this->assertStoredState($link->id, $site->id, true, false);
+            } finally {
+                self::assertTrue(Craft::$app->sites->deleteSite($site));
+                Craft::$app->getIsMultiSite(true);
+            }
+            return;
+        }
+        $origin = null;
+        $veto = static function($event) use ($link, $sites, &$origin): void {
+            $element = $event->sender;
+            if ($element->id === $link->id && $element->siteId === end($sites)) {
+                $origin = $element->propagatingFrom;
+                $event->isValid = false;
+            }
+        };
+        \yii\base\Event::on(ShortLink::class, ShortLink::EVENT_BEFORE_SAVE, $veto);
+        try {
+            $this->submitEditor($link, false, true);
+            self::fail('A sibling veto must prevent reopening.');
+        } catch (\yii\base\Exception $exception) {
+            self::assertStringContainsString('propagate element', $exception->getMessage());
+        } finally {
+            \yii\base\Event::off(ShortLink::class, ShortLink::EVENT_BEFORE_SAVE, $veto);
+        }
+        self::assertInstanceOf(ShortLink::class, $origin);
+        self::assertFalse($origin->enabled);
+        self::assertTrue($origin->getEnabledForSite());
+        self::assertNull($origin->getEnabledForSite($sites[1]));
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, false, true);
+        }
+
+        $transaction = Craft::$app->db->beginTransaction();
+        try {
+            $saved = $this->submitEditor($link, false, true);
+            foreach ($sites as $site) {
+                $this->assertStoredState($link->id, $site, true, $site === $sites[0]);
+            }
+        } finally {
+            $transaction->rollBack();
+        }
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, false, true);
+            if ($site !== $sites[0]) {
+                self::assertNull($saved->getEnabledForSite($site));
+            }
+        }
+    }
+
+    private function submitEditor(ShortLink $link, bool $original, bool $enabled): ShortLink
+    {
+        $app = Craft::$app;
+        $user = $app->getUser();
+        $previous = $user->getIdentity();
+        $request = $app->get('request');
+        try {
+            $user->setIdentity($app->users->getUserById(1));
+            $post = new class() extends \craft\web\Request {
+                public function getIsPost(): bool
+                {
+                    return true;
+                }
+
+                public function getIsAjax(): bool
+                {
+                    return false;
+                }
+            };
+            $post->setBodyParams([
+                'siteId' => $link->siteId,
+                'linkId' => $link->id,
+                'linkType' => $link->linkType,
+                'code' => $link->code,
+                'destinationUrl' => 'https://example.org/edited',
+                'originalSiteId' => (string)$link->siteId,
+                'originalEnabled' => (string)(int)$original,
+                'enabled' => $enabled ? '1' : '',
+            ]);
+            $app->set('request', $post);
+            $controller = new class('shortlinks', ShortLinkManager::$plugin) extends ShortlinksController {
+                public ShortLink $saved;
+
+                public function setSuccessFlash(?string $default = null, array $settings = []): void
+                {
+                }
+
+                public function redirectToPostedUrl(?object $object = null, ?string $default = null): Response
+                {
+                    $this->saved = $object;
+                    return new Response();
+                }
+            };
+            self::assertInstanceOf(Response::class, $controller->actionSave());
+            return $controller->saved;
+        } finally {
+            $app->set('request', $request);
+            $user->setIdentity($previous);
         }
     }
 

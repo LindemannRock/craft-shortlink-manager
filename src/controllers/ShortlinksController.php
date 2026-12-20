@@ -101,6 +101,7 @@ class ShortlinksController extends Controller
      */
     public function actionEdit(?int $shortLinkId = null, ?ShortLink $shortLink = null): Response
     {
+        $retry = $shortLink !== null;
         if ($shortLinkId) {
             $this->requirePermission('shortLinkManager:editLinks');
 
@@ -164,6 +165,8 @@ class ShortlinksController extends Controller
 
         return $this->renderTemplate('shortlink-manager/shortlinks/edit', [
             'shortLink' => $shortLink,
+            'originalEnabled' => $retry ? $this->originalEnabled($shortLink) : null,
+            'submittedEnabled' => $retry ? $this->request->getBodyParam('enabled') : null,
             'title' => $title,
             'linkId' => $shortLinkId,
             'enabledSites' => ShortLinkManager::getInstance()->getEnabledSites(),
@@ -229,16 +232,6 @@ class ShortlinksController extends Controller
         // Note: slug will be auto-generated from code in beforeValidate()
         $shortLink->httpCode = $this->request->getBodyParam('httpCode')
             ?: (ShortLinkManager::$plugin->getSettings()->defaultHttpCode ?? 302);
-
-        // Craft stores a sole site's switch globally and keeps the local flag on.
-        $enabled = $this->request->getBodyParam('enabled');
-        if ($enabled !== null) {
-            if (count($shortLink->getSupportedSites()) === 1) {
-                $shortLink->enabled = (bool)$enabled;
-            } else {
-                $shortLink->setEnabledForSite((bool)$enabled);
-            }
-        }
 
         // Handle destination based on shortLinkType
         if ($shortLink->shortLinkType !== 'auto') {
@@ -398,7 +391,7 @@ class ShortlinksController extends Controller
         $shortLink->setFieldValuesFromRequest('fields');
 
         // Save the link using service (handles slug change redirects)
-        if (!ShortLinkManager::$plugin->shortLinks->saveShortLink($shortLink)) {
+        if (!$this->saveEditorLink($shortLink)) {
             $this->setFailFlash(Craft::t('shortlink-manager', 'Could not save shortlink.'));
 
             Craft::$app->getUrlManager()->setRouteParams([
@@ -412,6 +405,63 @@ class ShortlinksController extends Controller
 
         // Redirect to edit page or posted URL
         return $this->redirectToPostedUrl($shortLink);
+    }
+
+    private function originalEnabled(ShortLink $link): ?bool
+    {
+        if ((int)$this->request->getBodyParam('originalSiteId') !== $link->siteId) {
+            return null;
+        }
+
+        return match ($this->request->getBodyParam('originalEnabled')) {
+            '1' => true,
+            '0' => false,
+            default => null,
+        };
+    }
+
+    private function saveEditorLink(ShortLink $link): bool
+    {
+        $service = ShortLinkManager::$plugin->shortLinks;
+        $enabled = $this->request->getBodyParam('enabled');
+        $original = $this->originalEnabled($link);
+        if ($enabled === null || $original === (bool)$enabled) {
+            return $service->saveShortLink($link);
+        }
+
+        $sites = array_column($link->getSupportedSites(), 'siteId');
+        if (count($sites) === 1) {
+            $link->enabled = (bool)$enabled;
+        } elseif (!$link->id || $link->enabled || $original === true) {
+            $link->setEnabledForSite((bool)$enabled);
+        } elseif ($original === false && $enabled === '1' && Craft::$app->getIsMultiSite()) {
+            // Only a deliberate first reopening can replace dormant sibling choices.
+            $db = Craft::$app->getDb();
+            $local = $link->getEnabledForSite();
+            $saved = false;
+            try {
+                $saved = $db->transaction(function() use ($db, $service, $link, $sites) {
+                    // A competing editor may have reopened a different site since hydration.
+                    $row = $db->createCommand('SELECT [[enabled]] FROM ' . Table::ELEMENTS . ' WHERE [[id]] = :id FOR UPDATE', [
+                        ':id' => $link->id,
+                    ])->queryOne();
+                    if (!$row) {
+                        return false;
+                    }
+
+                    $link->enabled = true;
+                    $link->setEnabledForSite($row['enabled'] ? true : [$link->siteId => true] + array_fill_keys($sites, false));
+                    return $service->saveShortLink($link);
+                });
+                return $saved;
+            } finally {
+                // Never replay this save's sibling overrides on a retained element.
+                $link->enabled = $saved;
+                $link->setEnabledForSite($saved || $local);
+            }
+        }
+
+        return $service->saveShortLink($link);
     }
 
     private function commerceElementTypesAvailable(): bool

@@ -3,6 +3,7 @@
 {% set plugin = craft.app.plugins.getPlugin('shortlink-manager') %}
 {% set currentSite = craft.app.sites.getSiteById(shortLink.siteId) %}
 
+{% set effectiveEnabled = shortLink.enabled and shortLink.getEnabledForSite() %}
 {% set title = shortLink.id ? shortLink.slug : "New {singularName}"|t('shortlink-manager', {singularName: shortlinkHelper.displayName}) %}
 {% set fullPageForm = true %}
 {% set selectedSubnavItem = 'shortlinks' %}
@@ -207,6 +208,8 @@
     {{ redirectInput('shortlink-manager/shortlinks') }}
     {% if shortLink.id %}
         <input type="hidden" name="linkId" value="{{ shortLink.id }}">
+        <input type="hidden" name="originalSiteId" value="{{ shortLink.siteId }}">
+        <input type="hidden" name="originalEnabled" value="{{ (originalEnabled ?? effectiveEnabled) ? '1' : '0' }}">
     {% endif %}
     {% if craft.app.sites.getTotalEditableSites() > 1 %}
         <input type="hidden" name="siteId" value="{{ shortLink.siteId }}">
@@ -353,7 +356,7 @@
             label: "Enabled"|t('shortlink-manager'),
             id: 'enabled',
             name: 'enabled',
-            on: shortLink.enabled and shortLink.getEnabledForSite(),
+            on: (submittedEnabled ?? effectiveEnabled) ? true : false,
         }) }}
 
         {% if plugin.settings.passQueryParams %}

@@ -12,6 +12,14 @@ Craft remembers the URL on each Link field value after you first render it. If y
 
 If the URL is correct but the label still shows the old title, check whether the editor entered a custom label. Clear it to use the short link’s current title. If another process made the change, start a fresh request or restart the long-running worker to pick it up.
 
+## Why did my short link resume on only one site?
+
+If the link was paused globally, turning **Enabled** on in the editor switches off the saved preferences on all other sites. This prevents a campaign from going live elsewhere by accident. A later global enable won’t restore those preferences.
+
+Select each site where you want the link to work, open the link and check the destination and dates. Turn **Enabled** on, save and reload. Ask an editor with access to repeat this for any sites you can’t edit. If you had the form open during an update, reload it before changing the switch.
+
+If the switch stays off after saving on an older installation, update ShortLink Manager and try again. See [Link statuses](../feature-tour/shortlinks.md#link-statuses) for the difference between the editor and the index.
+
 ## Why does a disabled short link still open its destination?
 
 Select the affected site, filter the index by **Disabled**, and reopen the link. If the switch is on or a bulk change failed to stick, update ShortLink Manager and disable the link again. Earlier versions could turn a link back on during a save. Updating preserves the switches currently stored in Craft.
