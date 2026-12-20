@@ -98,7 +98,9 @@ Instead of entering a destination URL manually, you can link a short link to a C
 
 To link to a Craft element, use the element picker in the edit screen. The destination URL field is populated automatically and kept in sync.
 
-For multisite setups, each site's destination URL resolves from the linked element's URL on that site. This means a single short code can redirect to different URLs per site.
+When you create a short link with the **Entry** picker, each site starts with that entry’s local URL. For example, the same code can send English visitors to `/news` and French visitors to `/fr/actualites` from the first click. If the entry is missing on a site or has no URL there, that site keeps the destination from the site where you created the link.
+
+You can later choose a different entry or enter a custom URL on one site. Saving the link on another site leaves that choice in place.
 
 ## Bulk actions
 

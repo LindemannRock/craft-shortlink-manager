@@ -331,6 +331,12 @@ If the original works across sites but the copy sends visitors to the homepage o
 
 Older copies can show the new code in the control panel while Craft still has the original slug for other sites. Saving the copy brings those slugs into sync. New duplicates use the same code across sites, but updating the plugin alone leaves existing copies unchanged.
 
+## A short link opens the entry in another language
+
+Open the short link in the control panel and switch to the site where the redirect went wrong. Check that the selected entry exists on that site and has its own URL. If it had no local URL when you created the link, the site kept the starting site’s destination.
+
+Older versions could also copy the starting site’s URL even when a translation existed. Updating the plugin leaves existing links unchanged. If you want the local entry URL, confirm the entry selection on the affected site, save that link and test its public short URL. Leave any intentional site-specific destinations in place.
+
 ## Multisite short links all resolve to the same site
 
 If you use `shortlinkBaseUrl` on a multisite install, all sites produce the same URL (e.g., `https://short.ly/s/abc123` for EN, AR, and FR). When a request arrives, Craft resolves the site from the hostname — which maps to only one site. The other sites' versions of that short link are unreachable.

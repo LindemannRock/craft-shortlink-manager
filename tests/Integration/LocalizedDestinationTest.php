@@ -29,15 +29,123 @@ use lindemannrock\shortlinkmanager\fields\ShortLinkField;
 use lindemannrock\shortlinkmanager\gql\resolvers\ShortLinkResolver;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 use yii\base\Event;
 
 /**
- * Automatic destinations through Craft's real owner and link propagation.
+ * Manual and automatic destinations through Craft's real owner and link propagation.
  *
  * @since 5.31.0
  */
 final class LocalizedDestinationTest extends TestCase
 {
+    #[TestWith([1])]
+    #[TestWith([6])]
+    #[TestWith([3])]
+    public function testManualEntryStartsWithEachSitesUrl(int $origin): void
+    {
+        $this->withChannel(function(Entry $entry) use ($origin): void {
+            $target = $this->newOwner($entry, $origin);
+            $this->saveOwner($target);
+            $link = $this->createManualLink($target);
+            $this->assertManualDestinations($link, $target);
+        });
+    }
+
+    public function testManualEntryKeepsOriginUrlForMissingAndUrllessTranslations(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $target = $this->newOwner($entry, 3);
+            $this->saveOwner($target);
+            $withoutUrl = Entry::find()->id($target->id)->siteId(2)->one();
+            self::assertInstanceOf(Entry::class, $withoutUrl);
+            self::assertNull($withoutUrl->getUrl());
+            self::assertNull(Entry::find()->id($target->id)->siteId(4)->one());
+            $this->assertManualDestinations($this->createManualLink($target), $target);
+        }, 3, urlLessSite: 2);
+    }
+
+    public function testManualSiteSelectionsSurviveResavingAndDuplication(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $first = $this->newOwner($entry, 1);
+            $second = $this->newOwner($entry, 6);
+            $this->saveOwner($first);
+            $this->saveOwner($second);
+            $link = $this->createManualLink($first);
+            $arabic = $this->shortLinks->getById($link->id, 6);
+            $arabic->elementId = $second->id;
+            $arabic->destinationUrl = $second->getUrl();
+            self::assertTrue($this->shortLinks->saveShortLink($arabic));
+            $french = $this->shortLinks->getById($link->id, 3);
+            $french->elementId = $french->elementType = null;
+            $french->destinationUrl = 'https://example.test/fr/custom';
+            self::assertTrue($this->shortLinks->saveShortLink($french));
+            self::assertTrue($this->shortLinks->saveShortLink($link));
+            foreach ([1 => $first, 6 => $second, 3 => null] as $siteId => $target) {
+                $fresh = $this->shortLinks->getByCode($link->slug, $siteId);
+                self::assertSame($target?->id, $fresh->elementId);
+                self::assertSame($target?->getUrl() ?? $french->destinationUrl, $fresh->destinationUrl);
+            }
+            $this->assertLocalizedCopy($link, 6, $link->slug . '-1');
+        });
+    }
+
+    public function testManualSiblingFailureRollsBackBeforeRetry(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $target = $this->newOwner($entry, 6);
+            $this->saveOwner($target);
+            $reject = static function($event): void {
+                if ($event->element instanceof ShortLink && $event->element->propagating && $event->element->siteId === 3) {
+                    throw new \RuntimeException('Reject sibling');
+                }
+            };
+            Event::on(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
+            try {
+                $this->createManualLink($target);
+                self::fail('Expected the sibling exception.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame('Reject sibling', $exception->getMessage());
+            } finally {
+                Event::off(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
+            }
+            self::assertNull($this->shortLinks->getByCode('sl-test-manual-entry'));
+            self::assertFalse(ShortLinkContentRecord::find()->where(['elementId' => $target->id])->exists());
+            $this->assertManualDestinations($this->createManualLink($target), $target);
+        });
+    }
+
+    private function createManualLink(Entry $target): ShortLink
+    {
+        $link = $this->shortLinks->createShortLink([
+            'type' => 'vanity',
+            'element' => $target,
+            'code' => 'sl-test-manual-entry',
+        ]);
+        self::assertInstanceOf(ShortLink::class, $link);
+        $this->trackShortLinkForCleanup($link);
+        return $link;
+    }
+
+    private function assertManualDestinations(ShortLink $link, Entry $target): void
+    {
+        $rows = (new Query())->from('{{%shortlinkmanager_content}}')
+            ->where(['shortLinkId' => $link->id])->indexBy('siteId')->all();
+        self::assertCount(8, $rows);
+        foreach (Craft::$app->sites->getAllSiteIds() as $siteId) {
+            $local = Entry::find()->id($target->id)->siteId($siteId)->one();
+            $expected = $local?->getUrl() ?? $target->getUrl();
+            $fresh = $this->shortLinks->getByCode($link->slug, $siteId);
+            self::assertInstanceOf(ShortLink::class, $fresh);
+            self::assertSame('manual', $fresh->shortLinkType);
+            self::assertSame($target->id, (int)$rows[$siteId]['elementId']);
+            self::assertSame(Entry::class, $rows[$siteId]['elementType']);
+            self::assertSame($expected, $rows[$siteId]['destinationUrl'], "Origin $target->siteId, site $siteId");
+            self::assertSame($expected, $fresh->destinationUrl);
+        }
+    }
+
     public function testLateVanityUsesExistingLocalizedOwnersFromEitherOrigin(): void
     {
         $this->withChannel(function(Entry $entry, string $handle): void {
@@ -368,7 +476,7 @@ final class LocalizedDestinationTest extends TestCase
         return $rows;
     }
 
-    private function withChannel(callable $test, int $size = 8, bool $vanity = true, bool $sharedSlug = false): void
+    private function withChannel(callable $test, int $size = 8, bool $vanity = true, bool $sharedSlug = false, ?int $urlLessSite = null): void
     {
         $name = 'localized' . bin2hex(random_bytes(5));
         $field = new ShortLinkField(['name' => $name, 'handle' => $name, 'linkType' => $vanity ? 'vanity' : 'code']);
@@ -389,7 +497,7 @@ final class LocalizedDestinationTest extends TestCase
             $section->setEntryTypes([$type]);
             $section->setSiteSettings(array_map(static fn($site) => new Section_SiteSettings([
                 'siteId' => $site->id,
-                'hasUrls' => true,
+                'hasUrls' => $site->id !== $urlLessSite,
                 'enabledByDefault' => true,
                 'uriFormat' => $site->handle . '/' . $name . '/{slug}',
                 'template' => 'article',

@@ -16,6 +16,7 @@ use craft\elements\actions\Restore;
 use craft\elements\actions\SetStatus;
 use craft\elements\db\EagerLoadPlan;
 use craft\elements\db\ElementQueryInterface;
+use craft\elements\Entry;
 use craft\elements\User;
 use craft\helpers\DateTimeHelper;
 use craft\helpers\Html;
@@ -1709,6 +1710,13 @@ class ShortLink extends Element
                 if ($target || $this->getLinkedElement()) {
                     $this->destinationUrl = $target?->getUrl() ?? '';
                 }
+            } elseif (
+                $this->shortLinkType === 'manual' && $this->elementType === Entry::class && $this->elementId &&
+                $this->propagating && $this->firstSave && $this->isNewForSite && !$this->duplicateOf && !$contentRecord->id
+            ) {
+                // Only initialize the cloned destination. Keep the origin URL if this site has no usable translation.
+                $entry = Craft::$app->elements->getElementById($this->elementId, Entry::class, $this->siteId);
+                $this->destinationUrl = $entry?->getUrl() ?: $this->destinationUrl;
             }
 
             $contentRecord->elementId = $this->elementId;
