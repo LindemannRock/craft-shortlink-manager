@@ -358,6 +358,192 @@ final class ShortLinkEnablementTest extends TestCase
         $this->assertDisabled((clone $query)->one(), $multi);
     }
 
+    private function registeredStatus(string $status): SetStatus
+    {
+        $types = array_values(array_filter(ShortLink::actions('*'), static fn($type) => is_a($type, SetStatus::class, true)));
+        self::assertCount(1, $types);
+        $action = Craft::$app->elements->createAction($types[0]);
+        self::assertInstanceOf(SetStatus::class, $action);
+        $action->setElementType(ShortLink::class);
+        $action->status = $status;
+        return $action;
+    }
+
+    private function applyStatus(array $ids, int $site, string $status = 'enabled', ?callable $populated = null): SetStatus
+    {
+        $action = $this->registeredStatus($status);
+        self::assertTrue($action->validate());
+        $query = ShortLink::find()->siteId($site)->id($ids)->status(null);
+        if ($populated) {
+            $query->on($query::EVENT_AFTER_POPULATE_ELEMENT, $populated);
+        }
+        $user = Craft::$app->getUser();
+        $previous = $user->getIdentity();
+        try {
+            $user->setIdentity(Craft::$app->users->getUserById(1));
+            self::assertTrue($action->performAction($query));
+        } finally {
+            $user->setIdentity($previous);
+        }
+        return $action;
+    }
+
+    public function testRegisteredStatusChangesAfterSiteExpansion(): void
+    {
+        $sites = Craft::$app->sites;
+        self::assertFalse($this->registeredStatus('unknown')->validate());
+        self::assertFalse($this->registeredStatus('')->validate());
+        if (Craft::$app->getIsMultiSite()) {
+            self::assertSame(\lindemannrock\shortlinkmanager\elements\actions\SetStatusAction::class, $this->registeredStatus('enabled')::class);
+            return;
+        }
+
+        self::assertSame(SetStatus::class, $this->registeredStatus('enabled')::class);
+        $link = $this->seedShortLink();
+        $this->applyStatus([$link->id], $link->siteId, 'disabled');
+        $this->assertStoredState($link->id, $link->siteId, false, true);
+        self::assertSame(constant('CRAFT_BASE_PATH'), $_SERVER['SHORTLINK_MANAGER_TEST_PROJECT_ROOT'] ?? null);
+        self::assertMatchesRegularExpression('~/shortlink-manager-fixture-[a-f0-9]{16}$~', constant('CRAFT_BASE_PATH'));
+        $site = new \craft\models\Site([
+            'name' => 'Status expansion',
+            'handle' => 'statusExpansion',
+            'language' => 'fr',
+            'baseUrl' => 'https://fr.example.org/',
+            'groupId' => $sites->getPrimarySite()->groupId,
+        ]);
+        self::assertTrue($sites->saveSite($site));
+        try {
+            self::assertTrue(Craft::$app->getIsMultiSite(true));
+            self::assertTrue(Craft::$app->getIsMultiSite(true, true));
+            self::assertFalse(ShortLink::find()->id($link->id)->siteId($site->id)->status(null)->exists());
+            $this->applyStatus([$link->id], $link->siteId);
+            $this->assertStoredState($link->id, $link->siteId, true, true);
+            $this->assertStoredState($link->id, $site->id, true, false);
+        } finally {
+            self::assertTrue($sites->deleteSite($site));
+            Craft::$app->getIsMultiSite(true);
+            Craft::$app->getIsMultiSite(true, true);
+        }
+    }
+
+    public function testRegisteredEnableReopensOnlySelectedSiteAndPreservesLaterActivations(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $selected = $sites[1] ?? $sites[0];
+        $link = $this->createLink('service', ['enabled' => false, 'url' => 'https://example.org/paused']);
+        $retained = null;
+        $this->applyStatus([$link->id], $selected, populated: static function($event) use (&$retained) {
+            $retained = $event->element;
+        });
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, true, $site === $selected);
+            if ($site !== $selected) {
+                self::assertNull($retained->getEnabledForSite($site));
+            }
+        }
+        $this->applyStatus([$link->id], $sites[0]);
+        self::assertTrue($this->shortLinks->saveShortLink($retained));
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, true, in_array($site, [$selected, $sites[0]], true));
+        }
+    }
+
+    public function testRegisteredEnableHonorsGlobalPauseAfterHydration(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $link = $this->seedShortLink(['enabled' => false]);
+        $this->applyStatus([$link->id], $link->siteId, populated: function($event) use ($link) {
+            self::assertFalse($event->element->getEnabledForSite());
+            $fresh = ShortLink::find()->id($link->id)->siteId($link->siteId)->status(null)->one();
+            $fresh->enabled = false;
+            self::assertTrue($this->shortLinks->saveShortLink($fresh));
+        });
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, true, $site === $link->siteId);
+        }
+    }
+
+    public function testRegisteredEnableRollsBackFailedItemsAndClearsRetainedOverrides(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $options = ['enabled' => false, 'url' => 'https://example.org/paused'];
+        $first = $this->createLink('service', $options);
+        $second = $this->createLink('variable', $options);
+        $failed = null;
+        $action = $this->applyStatus([$first->id, $second->id], $sites[0], populated: static function($event) use ($second, &$failed) {
+            if ($event->element->id === $second->id) {
+                $failed = $event->element;
+                $failed->code = 'invalid code!';
+            }
+        });
+        self::assertTrue($failed->hasErrors());
+        self::assertFalse($failed->enabled);
+        self::assertTrue($failed->getEnabledForSite());
+        self::assertNotEmpty($action->getMessage());
+        foreach ($sites as $site) {
+            $this->assertStoredState($first->id, $site, true, $site === $sites[0]);
+            $this->assertStoredState($second->id, $site, false, true);
+        }
+
+        $veto = static function($event) use ($second, $sites): void {
+            if ($event->sender->id === $second->id && $event->sender->siteId === end($sites)) {
+                $event->isValid = false;
+            }
+        };
+        \yii\base\Event::on(ShortLink::class, ShortLink::EVENT_BEFORE_SAVE, $veto);
+        try {
+            $this->applyStatus([$second->id], $sites[0], populated: static function($event) use (&$failed) {
+                $failed = $event->element;
+            });
+            self::fail('A sibling veto must abort propagation.');
+        } catch (\yii\base\Exception $exception) {
+            self::assertStringContainsString('propagate element', $exception->getMessage());
+        } finally {
+            \yii\base\Event::off(ShortLink::class, ShortLink::EVENT_BEFORE_SAVE, $veto);
+        }
+        self::assertFalse($failed->enabled);
+        self::assertNull($failed->getEnabledForSite($sites[1]));
+        $transaction = Craft::$app->db->beginTransaction();
+        try {
+            $this->applyStatus([$second->id], $sites[0]);
+            $this->assertStoredState($second->id, $sites[0], true, true);
+        } finally {
+            $transaction->rollBack();
+        }
+        foreach ($sites as $site) {
+            $this->assertStoredState($second->id, $site, false, true);
+        }
+    }
+
+    public function testRegisteredEnableSkipsExcludedSitesAndRollsBackListenerFailures(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $link = $this->createLink('service', ['enabled' => false, 'url' => 'https://example.org/listener']);
+        $this->withSettings(['enabledSites' => [$sites[1]]], function() use ($link, $sites) {
+            $this->applyStatus([$link->id], $sites[0]);
+        });
+        $this->assertStoredState($link->id, $sites[0], false, true);
+
+        $elements = Craft::$app->elements;
+        $listener = static function($event) use ($link): void {
+            if ($event->element->id === $link->id && !$event->element->propagating) {
+                throw new \RuntimeException('Listener failed');
+            }
+        };
+        $elements->on($elements::EVENT_AFTER_SAVE_ELEMENT, $listener);
+        try {
+            $this->applyStatus([$link->id], $sites[0]);
+            self::fail('The save exception must escape.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Listener failed', $exception->getMessage());
+        } finally {
+            $elements->off($elements::EVENT_AFTER_SAVE_ELEMENT, $listener);
+        }
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, false, true);
+        }
+    }
+
     public function testNativeMixedStatusChangesAreIdempotentAndSiteScoped(): void
     {
         $first = $this->seedShortLink();

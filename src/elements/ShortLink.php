@@ -33,6 +33,7 @@ use lindemannrock\shortlinkmanager\elements\actions\ClearFolderAction;
 use lindemannrock\shortlinkmanager\elements\actions\ClearTagsAction;
 use lindemannrock\shortlinkmanager\elements\actions\RemoveTagsAction;
 use lindemannrock\shortlinkmanager\elements\actions\SetFolderAction;
+use lindemannrock\shortlinkmanager\elements\actions\SetStatusAction;
 use lindemannrock\shortlinkmanager\elements\db\AuthorLoadPlan;
 use lindemannrock\shortlinkmanager\elements\db\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
@@ -449,7 +450,7 @@ class ShortLink extends Element
         $actions = [];
 
         // Set Status
-        $actions[] = SetStatus::class;
+        $actions[] = Craft::$app->getIsMultiSite() ? SetStatusAction::class : SetStatus::class;
         $actions[] = SetFolderAction::class;
         $actions[] = ClearFolderAction::class;
         $actions[] = AddTagsAction::class;

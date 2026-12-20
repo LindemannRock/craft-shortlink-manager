@@ -14,11 +14,17 @@ If the URL is correct but the label still shows the old title, check whether the
 
 ## Why did my short link resume on only one site?
 
-If the link was paused globally, turning **Enabled** on in the editor switches off the saved preferences on all other sites. This prevents a campaign from going live elsewhere by accident. A later global enable won’t restore those preferences.
+If the link was paused globally, using **Set status → Enable** in the index or turning **Enabled** on in the editor switches off the saved preferences on all other sites. This prevents a campaign from going live elsewhere by accident. A later global enable won’t restore those preferences.
 
 Select each site where you want the link to work, open the link and check the destination and dates. Turn **Enabled** on, save and reload. Ask an editor with access to repeat this for any sites you can’t edit. If you had the form open during an update, reload it before changing the switch.
 
-If the switch stays off after saving on an older installation, update ShortLink Manager and try again. See [Link statuses](../feature-tour/shortlinks.md#link-statuses) for the difference between the editor and the index.
+If the switch stays off after saving on an older installation, update ShortLink Manager and try again. See [Link statuses](../feature-tour/shortlinks.md#link-statuses) for how the switches work together.
+
+## Why does Set status fail after an update?
+
+If the multisite index was open during an update or when a second site was added, reload it. Check the selected site, reselect the links and try **Set status** again. Craft can reject an old request for either Enable or Disable before it changes any links.
+
+If the request comes from an integration, check which [status action](../developers/permissions.md#status-actions-in-integrations) it submits.
 
 ## Why does a disabled short link still open its destination?
 

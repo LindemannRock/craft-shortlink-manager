@@ -111,8 +111,17 @@ On multi-site installs, ShortLink Manager's own permissions are not the whole st
 
 The same site scoping applies across the plugin:
 
+- **Set status** checks edit access on the selected site. When you resume a globally paused link, ShortLink Manager turns off the saved switches on all other supported sites, including sites you can’t edit. This prevents publishing there without permission. Once the link is globally active, enabling another site preserves existing site choices.
 - **Folder & tag bulk actions** only affect links on sites the user can edit — links on other sites are silently skipped.
 - **CSV export** includes only links from sites that are both enabled for the plugin *and* editable by the exporting user. If no sites qualify, the export shows "No shortlinks to export."
 - **CSV import** counts a row as failed when it targets a site the importing user can't edit (or a site not enabled for the plugin) — see [Import & Export](../feature-tour/import-export.md).
 
 On single-site installs none of this applies — the plugin's own permissions are sufficient.
+
+### Status actions in integrations
+
+Resolve the action registered for the current ShortLink source and submit its concrete class with the selected site. On multisite installations, ShortLink Manager registers `lindemannrock\shortlinkmanager\elements\actions\SetStatusAction`, a subclass of `craft\elements\actions\SetStatus`. Single-site installations keep Craft’s original class.
+
+Use `instanceof` for action objects or `is_a($type, SetStatus::class, true)` for class names. Review exact class comparisons, hard-coded trigger IDs and requests that submit the original class. On multisite, Craft rejects the old class with HTTP 400 for both Enable and Disable. Reload any index opened before the change.
+
+Constructing Craft’s original action directly bypasses selected-site protection. Avoid registering it alongside the plugin action. An explicit global enable through the service still honors stored site switches.
