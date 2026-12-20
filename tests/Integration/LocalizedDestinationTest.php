@@ -44,6 +44,39 @@ use yii\base\Event;
  */
 final class LocalizedDestinationTest extends TestCase
 {
+    public function testDisabledAutomaticLinkUsesLocalizedEntryUrls(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $sites = Craft::$app->sites->getAllSiteIds();
+            $target = $this->newOwner($entry, $sites[1] ?? $sites[0]);
+            $this->saveOwner($target);
+            $link = $this->shortLinks->createShortLink([
+                'element' => $target,
+                'siteId' => $target->siteId,
+                'shortLinkType' => 'auto',
+                'enabled' => false,
+            ]);
+            self::assertInstanceOf(ShortLink::class, $link);
+            $this->trackShortLinkForCleanup($link);
+            self::assertFalse($link->enabled);
+            self::assertTrue($link->getEnabledForSite());
+            self::assertSame($target->siteId, $link->siteId);
+            self::assertSame($target->getUrl(), $link->destinationUrl);
+            foreach ($sites as $siteId) {
+                $local = Entry::find()->id($target->id)->siteId($siteId)->one();
+                self::assertInstanceOf(Entry::class, $local);
+                $fresh = ShortLink::find()->id($link->id)->siteId($siteId)->status(null)->one();
+                self::assertInstanceOf(ShortLink::class, $fresh);
+                self::assertSame('auto', $fresh->shortLinkType);
+                self::assertSame($target->id, $fresh->elementId);
+                self::assertSame($local->getUrl(), $fresh->destinationUrl);
+                self::assertFalse($fresh->enabled);
+                self::assertTrue($fresh->getEnabledForSite());
+                self::assertSame(ShortLink::STATUS_DISABLED, $fresh->getStatus());
+            }
+        });
+    }
+
     #[TestWith([1])]
     #[TestWith([6])]
     #[TestWith([3])]

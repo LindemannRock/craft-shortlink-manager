@@ -16,12 +16,120 @@ use craft\fields\data\LinkData;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\integrations\ShortLinkType;
 use lindemannrock\shortlinkmanager\tests\TestCase;
+use lindemannrock\shortlinkmanager\variables\ShortLinkManagerVariable;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * @since 5.31.0
  */
 final class ShortLinkEnablementTest extends TestCase
 {
+    #[TestWith(['twig', false])]
+    #[TestWith(['variable', false])]
+    #[TestWith(['service', false])]
+    #[TestWith(['twig', true])]
+    #[TestWith(['variable', null])]
+    #[TestWith(['service', null])]
+    public function testCreationHonorsEnabledOption(string $creator, ?bool $enabled): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $siteId = $creator === 'twig' ? $sites[0] : ($sites[1] ?? $sites[0]);
+        $options = ['siteId' => $siteId, 'url' => 'https://example.org/original'];
+        if ($enabled !== null) {
+            $options['enabled'] = $enabled;
+        }
+        if ($creator === 'twig') {
+            $options += ['type' => 'vanity', 'code' => 'sl-test-creation'];
+            $result = new \ArrayObject();
+            Craft::$app->view->renderString(
+                '{% do result.append(craft.shortLinkManager.create(options)) %}',
+                ['options' => $options, 'result' => $result],
+            );
+            $link = $result[0];
+        } elseif ($creator === 'variable') {
+            $link = (new ShortLinkManagerVariable())->create($options);
+        } else {
+            $link = $this->shortLinks->createShortLink($options);
+        }
+
+        self::assertInstanceOf(ShortLink::class, $link);
+        $this->trackShortLinkForCleanup($link);
+        $expected = $enabled ?? true;
+        self::assertSame($expected, $link->enabled);
+        self::assertTrue($link->getEnabledForSite());
+        self::assertSame($expected ? ShortLink::STATUS_ENABLED : ShortLink::STATUS_DISABLED, $link->getStatus());
+        self::assertSame($siteId, $link->siteId);
+        self::assertSame('manual', $link->shortLinkType);
+        self::assertSame($options['type'] ?? 'code', $link->linkType);
+        self::assertNotEmpty($link->code);
+        if (isset($options['code'])) {
+            self::assertSame($options['code'], $link->code);
+        }
+        self::assertSame($options['url'], $link->destinationUrl);
+        foreach ($sites as $site) {
+            $fresh = $this->assertStoredState($link->id, $site, $expected, true);
+            self::assertSame($link->code, $fresh->code);
+            self::assertSame($options['url'], $fresh->destinationUrl);
+        }
+    }
+
+    public function testDisabledCreationSurvivesMaintenanceAndReopensOnlyLocallyEnabledSites(): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $primary = $sites[0];
+        $link = $this->shortLinks->createShortLink([
+            'siteId' => $primary,
+            'url' => 'https://example.org/original',
+            'httpCode' => 302,
+            'enabled' => false,
+        ]);
+        self::assertInstanceOf(ShortLink::class, $link);
+        $this->trackShortLinkForCleanup($link);
+        $this->assertDisabled($link, false);
+        $link->httpCode = 301;
+        self::assertTrue($this->shortLinks->saveShortLink($link));
+        $fresh = $this->assertStoredState($link->id, $primary, false, true);
+        self::assertSame(301, $fresh->httpCode);
+        $fresh->destinationUrl = 'https://example.org/edited';
+        self::assertTrue($this->shortLinks->saveShortLink($fresh));
+        if (isset($sites[1])) {
+            $sibling = $this->assertStoredState($link->id, $sites[1], false, true);
+            $sibling->setEnabledForSite(false);
+            self::assertTrue($this->shortLinks->saveShortLink($sibling));
+        }
+
+        Craft::$app->elements->resaveElements(ShortLink::find()->id($link->id)->siteId($primary)->status(null));
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, false, $site !== ($sites[1] ?? null));
+        }
+        $edit = $this->assertStoredState($link->id, $primary, false, true);
+        self::assertSame('https://example.org/edited', $edit->destinationUrl);
+        $edit->enabled = true;
+        self::assertTrue($this->shortLinks->saveShortLink($edit));
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, true, $site !== ($sites[1] ?? null));
+        }
+    }
+
+    private function assertStoredState(int $id, int $siteId, bool $global, bool $local): ShortLink
+    {
+        $query = ShortLink::find()->id($id)->siteId($siteId);
+        $row = (clone $query)->status(null)->asArray()->one();
+        self::assertNotNull($row);
+        self::assertSame($global, (bool)$row['enabled']);
+        self::assertSame($local, (bool)$row['enabledForSite']);
+        $fresh = (clone $query)->status(null)->one();
+        self::assertInstanceOf(ShortLink::class, $fresh);
+        self::assertSame($global, $fresh->enabled);
+        self::assertSame($local, $fresh->getEnabledForSite());
+        $live = $global && $local;
+        self::assertSame($live ? ShortLink::STATUS_ENABLED : ShortLink::STATUS_DISABLED, $fresh->getStatus());
+        self::assertSame($live, (clone $query)->exists());
+        self::assertSame($live, (clone $query)->status('enabled')->exists());
+        self::assertSame(!$live, (clone $query)->status('disabled')->exists());
+        return $fresh;
+    }
+
     public function testSiteDisablePreservesBothSwitchesAcrossProjectionsAndEdits(): void
     {
         $link = $this->seedShortLink(['enabled' => false]);
