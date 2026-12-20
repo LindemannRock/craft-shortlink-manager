@@ -285,6 +285,14 @@ Numeric settings such as QR cache duration, device detection cache duration, QR 
 
 If a settings save fails, keep the submitted form open and check the inline field errors. ShortLink Manager validates the posted values before saving and does not partially save invalid settings.
 
+## Why is my imported short link disabled on another site?
+
+A destination can appear in the editor even when the link is disabled. Check that the CSV included a row for that site, then check **Import History** for failures. The site must be enabled in ShortLink Manager and you need Craft’s **Edit site** permission when you submit the import.
+
+If the code already exists, select the affected site in the short links index, open the link, check the destination and enable it there. Import skips existing codes. For future imports, [include a row for every intended site](../feature-tour/import-export.md#multi-site-imports).
+
+Earlier versions could enable sites missing from the CSV. Updating leaves existing switches unchanged. Ask someone with access to all affected sites to review older imports and disable any unintended destinations.
+
 ## CSV import fails with "Failed to parse CSV"
 
 1. **Is the file valid UTF-8 CSV?** Re-save the file as UTF-8 CSV from your spreadsheet tool. Excel's default encodings and stray BOMs are the most common cause.

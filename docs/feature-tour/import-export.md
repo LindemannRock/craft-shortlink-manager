@@ -1,11 +1,11 @@
 # Import & export
 
-Move short links in bulk using CSV. Export your entire library, edit it offline, and re-import — or use a CSV to migrate links from another system. A four-step wizard walks you through upload, column mapping, preview, and import, with a history log of every past run.
+Move short links in bulk using CSV. Export the sites you can edit, or import new codes from a spreadsheet or another system. Import skips codes that already exist. A four-step wizard walks you through upload, column mapping, preview, and import, with a history log of every past run.
 
 ## What you'll use it for
 
 - Migrating a batch of links from another URL shortener or spreadsheet
-- Bulk-editing destination URLs, QR settings, or folder/tag assignments offline
+- Preparing localized destinations for new codes offline
 - Seeding a new Craft site with links that already exist in another environment
 - Auditing your link library by exporting to CSV and reviewing in a spreadsheet
 
@@ -76,25 +76,33 @@ The **`code`** field is required. All other fields are optional — unmapped col
 
 Review the import before committing:
 
-- **Valid rows** — rows that will be imported
-- **Duplicate rows** — rows where the code already exists in the database or appears more than once in the file (these are skipped)
+- **Valid rows** — rows ready for final permission checks and saving
+- **Duplicate rows** — existing codes and repeated rows for the same code and site (these are skipped)
 - **Error rows** — rows with validation issues (missing required fields, invalid URLs, invalid QR format, etc.)
 
 ![Import preview showing valid short links, duplicates, and error row counts](../images/import-export-preview.webp)
 
 ### Step 4: Import
 
-Confirm to import. The importer creates new short links from all valid rows. Each imported link is saved through the standard `ShortLinksService::saveShortLink()` pipeline (including validation, cache invalidation, and analytics initialization).
+Confirm to import. ShortLink Manager groups rows by code. The first valid row creates the link. If that row fails, the rest of the group cannot be applied. Each additional site has its own permission check and save.
 
 After import, a notice shows how many links were imported and how many failed. The import is recorded in the import history.
 
 ## Multi-site imports
 
-For multi-site setups, include both `siteId` and/or `siteHandle` columns. If both are present, `siteHandle` is used to resolve the site ID. If neither is mapped, all links are imported into the current (default) site.
+**Include one row for every site where you want to publish a code.** Use the same `code` on each row and map `siteHandle` or `siteId`. If you map both, the handle takes precedence. Without either column, the row targets the current site only.
 
-To import the same short link code across multiple sites, include one row per site with the same `code` value and different `siteId`/`siteHandle` values.
+For example, to publish a promotion in English and German, replace the handles below with your own and map all four columns.
 
-Rows are also permission-checked per site — see the "Site must be importable" rule below and [Permissions → Multisite](../developers/permissions.md#multisite-the-native-editsite-permission).
+```csv
+code,siteHandle,destinationUrl,enabled
+spring,en,https://example.com/spring,1
+spring,de,https://example.com/fruehling,1
+```
+
+On a site named `fr`, the new link stays disabled even if Craft copies a destination there. To prepare the French destination without publishing it, include a French row with `enabled` set to `0`. If you leave the entire `enabled` column unmapped, each successfully imported row defaults to enabled.
+
+Check [site permissions](../developers/permissions.md#multisite-the-native-editsite-permission) before importing. A valid preview can still include a site you cannot edit. If an additional row fails, that site stays disabled and earlier successful rows remain in place. For an existing code, [review the site in the editor](../resources/troubleshooting.md#why-is-my-imported-short-link-disabled-on-another-site).
 
 ## Import validation rules
 

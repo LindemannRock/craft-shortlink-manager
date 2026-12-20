@@ -598,7 +598,10 @@ class ImportExportController extends Controller
                 );
                 $shortLink->postDate = $primaryRow['postDate'] instanceof \DateTime ? $primaryRow['postDate'] : null;
                 $shortLink->dateExpired = $primaryRow['dateExpired'] instanceof \DateTime ? $primaryRow['dateExpired'] : null;
-                $shortLink->setEnabledForSite((bool)$primaryRow['enabled']);
+                // Propagate content everywhere, but enable each site only when its own row is saved.
+                $enabledBySite = array_fill_keys(array_column($shortLink->getSupportedSites(), 'siteId'), false);
+                $enabledBySite[$siteId] = (bool)$primaryRow['enabled'];
+                $shortLink->setEnabledForSite($enabledBySite);
 
                 if (!ShortLinkManager::$plugin->shortLinks->saveShortLink($shortLink)) {
                     $failed += count($slugRows);

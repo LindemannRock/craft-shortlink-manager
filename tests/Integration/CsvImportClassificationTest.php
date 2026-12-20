@@ -184,6 +184,76 @@ final class CsvImportClassificationTest extends TestCase
         });
     }
 
+    public function testOnlySuccessfullyImportedSitesCanBeEnabled(): void
+    {
+        [$primary, $secondary] = $this->twoSites();
+        $sites = Craft::$app->getSites()->getAllSites();
+        $permissions = ['shortLinkManager:importLinks', 'editSite:' . $secondary->uid];
+        $mapping = ['code', 'destinationUrl', 'enabled', 'siteId'];
+
+        foreach (['omitted', 'denied', 'plugin-disabled', 'invalid'] as $case) {
+            $enabledSites = $case === 'plugin-disabled' ? [$secondary->id] : array_column($sites, 'id');
+            $this->withSettings(['enabledSites' => $enabledSites], function() use ($primary, $secondary, $sites, $mapping, $permissions, $case): void {
+                if ($case !== 'denied') {
+                    $permissions[] = 'editSite:' . $primary->uid;
+                }
+                foreach ([false, true] as $enabled) {
+                    $code = $this->importCode($case);
+                    $filename = $this->importFilename($case);
+                    $rows = [[$code, 'https://example.com/secondary', (string)(int)$enabled, (string)$secondary->id]];
+                    if ($case !== 'omitted') {
+                        $rows[] = [$code, $case === 'invalid' ? 'javascript:void(0)' : 'https://example.com/primary', '1', (string)$primary->id];
+                    }
+
+                    $this->previewAndImport($mapping, $rows, $filename, $permissions);
+                    self::assertSame(1, $this->historyValue($filename, 'imported'), $case);
+                    $id = $this->linkIdByCode($code);
+                    self::assertNotNull($id);
+                    foreach ($sites as $site) {
+                        $variant = ShortLink::find()->id($id)->siteId($site->id)->status(null)->one();
+                        self::assertInstanceOf(ShortLink::class, $variant);
+                        self::assertTrue($variant->enabled);
+                        self::assertSame($enabled && $site->id === $secondary->id, $variant->getEnabledForSite(), "{$case} site {$site->handle}");
+                    }
+                }
+            });
+        }
+    }
+
+    public function testGroupedRowsKeepIndependentSwitchesAndDestinationsInEitherOrder(): void
+    {
+        $sites = array_slice(Craft::$app->getSites()->getAllSites(), 0, 3);
+        self::assertCount(3, $sites);
+        $permissions = ['shortLinkManager:importLinks'];
+        foreach ($sites as $site) {
+            $permissions[] = 'editSite:' . $site->uid;
+        }
+
+        $this->withSettings(['enabledSites' => array_column($sites, 'id')], function() use ($sites, $permissions): void {
+            for ($mask = 0; $mask < 8; $mask++) {
+                $code = $this->importCode('group');
+                $rows = [];
+                foreach ($sites as $index => $site) {
+                    $rows[] = [$code, "https://example.com/site-{$index}", (string)(($mask >> $index) & 1), (string)$site->id];
+                }
+                $this->previewAndImport(
+                    ['code', 'destinationUrl', 'enabled', 'siteId'],
+                    $mask % 2 === 0 ? $rows : array_reverse($rows),
+                    $this->importFilename('group'),
+                    $permissions,
+                );
+
+                self::assertSame(1, $this->countMainRowsByCode($code));
+                $id = $this->linkIdByCode($code);
+                self::assertNotNull($id);
+                foreach ($sites as $index => $site) {
+                    self::assertSame($rows[$index][1], $this->contentDestination($id, $site->id));
+                    self::assertSame($rows[$index][2] === '1', ShortLink::find()->id($id)->siteId($site->id)->status('enabled')->exists());
+                }
+            }
+        });
+    }
+
     public function testDisabledUneditableAndUnknownSitesLeaveNoPersistedRows(): void
     {
         [$enabledSite, $deniedSite] = $this->twoSites();
