@@ -117,22 +117,26 @@ Enable the integration in **Settings → Integrations → Redirect Manager**. Th
 
 ShortLink Manager registers itself as a link type option for Craft's native [Link field](https://craftcms.com/docs/5.x/reference/field-types/link.html) (available in Craft CMS 5.3+).
 
-Users can select a short link as the link target in any Link field — anywhere a URL, entry, category, or asset would normally appear. No settings toggle is required; the link type registers automatically when Link field is installed.
+In the Link field settings, allow **ShortLink** under **Allowed Link Types**. Craft uses the short link’s title as the default label. To let editors override it, turn on **Show the “Label” field**.
 
-### Value format
+### Render a short link
 
-When a Link field contains a ShortLink selection, the field value resolves to the short link's public redirect URL (`/{slugPrefix}/{slug}`), so it works transparently in templates:
+Use the field’s public short URL so clicks go through the redirect. For example, in a Matrix block with a Link field named `ctaLink`, omit the anchor when the selection no longer resolves.
 
 ```twig
-{# In a matrix block with a Link field named 'ctaLink' #}
-<a href="{{ block.ctaLink.url }}">{{ block.ctaLink.text }}</a>
+{% set cta = block.ctaLink %}
+{% if cta and cta.url %}
+    <a href="{{ cta.url }}">{{ cta.label }}</a>
+{% endif %}
 ```
 
-If the short link is disabled or expired, the URL returns `null` — the same behavior as a disabled entry in a Link field.
+ShortLink Manager looks up the selection on the current site. If the plugin is disabled for that site, the field returns an empty URL. If the plugin is enabled but the short link has no local version, rendering can fall back to another site. Saving the selection still requires a version on the current site.
 
-### ShortLinkType
+A URL alone doesn’t tell you whether the redirect is active. By default, Craft can return a URL even for a disabled or expired short link. Use `cta.getUrl(false)` to check the target’s status when rendering.
 
-The `ShortLinkType` class is registered automatically when Link Field is installed. There is no additional configuration required.
+### Rendering after an edit
+
+If a queue job edits a short link and then renders an entry that uses it, reload the entry first. A fresh field value picks up changes made in the same PHP process, including a changed code or title, deletion or restoration. An editor’s custom label stays in place.
 
 ## Servd static cache
 

@@ -10,10 +10,12 @@ namespace lindemannrock\shortlinkmanager\integrations;
 
 use Craft;
 use craft\base\ElementInterface;
+use craft\events\ElementEvent;
 use craft\fields\Link;
 use craft\fields\linktypes\BaseElementLinkType;
 use craft\helpers\Cp;
 use craft\helpers\Html;
+use craft\services\Elements;
 use GraphQL\Type\Definition\Type;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\gql\types\ShortLinkType as GqlShortLinkType;
@@ -27,9 +29,14 @@ use lindemannrock\shortlinkmanager\ShortLinkManager;
 class ShortLinkType extends BaseElementLinkType
 {
     /**
-     * @var array<string, ShortLink|false>
+     * @var array<array-key, array<int, ShortLink|false>> Indexed by element ID and requested site.
      */
     private static array $fetchedElements = [];
+
+    /**
+     * @var array<array-key, array<int, ShortLink|false>>|null Lookups made inside the current transaction.
+     */
+    private static ?array $transactionElements = null;
 
     /**
      * @inheritdoc
@@ -317,10 +324,14 @@ class ShortLinkType extends BaseElementLinkType
             return null;
         }
 
-        $cacheKey = sprintf('%s:%s', $elementId, $currentSiteId);
-        if (array_key_exists($cacheKey, self::$fetchedElements)) {
-            return self::$fetchedElements[$cacheKey] ?: null;
+        // Match zero-padded references without truncating oversized digit strings.
+        $cacheId = ltrim($elementId, '0');
+        $cached = self::$fetchedElements[$cacheId][$currentSiteId] ?? self::$transactionElements[$cacheId][$currentSiteId] ?? null;
+        if ($cached !== null) {
+            return $cached ?: null;
         }
+
+        self::listenForElementChanges();
 
         $shortLink = ShortLink::find()
             ->id($elementId)
@@ -337,8 +348,44 @@ class ShortLinkType extends BaseElementLinkType
                 ->one();
         }
 
-        self::$fetchedElements[$cacheKey] = $shortLink instanceof ShortLink ? $shortLink : false;
+        $result = $shortLink instanceof ShortLink ? $shortLink : false;
+        $db = Craft::$app->getDb();
+        if ($db->getTransaction() === null) {
+            self::$fetchedElements[$cacheId][$currentSiteId] = $result;
+        } else {
+            // Both hits and misses can reflect uncommitted changes. Craft signals
+            // completion of the outer transaction, including rollback.
+            if (self::$transactionElements === null) {
+                self::$transactionElements = [];
+                $db->onAfterTransaction(static function(): void {
+                    self::$transactionElements = null;
+                });
+            }
+            self::$transactionElements[$cacheId][$currentSiteId] = $result;
+        }
 
         return $shortLink;
+    }
+
+    private static function listenForElementChanges(): void
+    {
+        static $listening = false;
+        if ($listening) {
+            return;
+        }
+
+        $invalidate = static function(ElementEvent $event): void {
+            if ($event->element instanceof ShortLink) {
+                // Any requested site may have fallen back to this variant.
+                $id = $event->element->id;
+                unset(self::$fetchedElements[$id], self::$transactionElements[$id]);
+            }
+        };
+        $elements = Craft::$app->getElements();
+        $elements->on(Elements::EVENT_AFTER_SAVE_ELEMENT, $invalidate);
+        $elements->on(Elements::EVENT_AFTER_DELETE_ELEMENT, $invalidate);
+        $elements->on(Elements::EVENT_AFTER_DELETE_FOR_SITE, $invalidate);
+        $elements->on(Elements::EVENT_AFTER_RESTORE_ELEMENT, $invalidate);
+        $listening = true;
     }
 }

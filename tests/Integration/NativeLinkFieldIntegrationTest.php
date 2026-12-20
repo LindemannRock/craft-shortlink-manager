@@ -132,12 +132,125 @@ final class NativeLinkFieldIntegrationTest extends TestCase
         $this->assertValidation($token);
         self::assertTrue($elements->deleteElement($link));
         $this->assertValidation($token, 'ShortLink not found.');
+        self::assertTrue($type->isValueEmpty($token));
         $trashed = ShortLink::find()->id($link->id)->status(null)->trashed()->one();
         self::assertInstanceOf(ShortLink::class, $trashed);
         self::assertTrue($elements->restoreElement($trashed));
         $this->assertValidation($token);
+        self::assertNotNull($type->element($token));
         self::assertTrue($elements->deleteElement($trashed, true));
         $this->assertValidation($token, 'ShortLink not found.');
+        self::assertTrue($type->isValueEmpty($token));
+    }
+
+    public function testSuccessfulRetryRefreshesEquivalentReferencesAndKeepsOtherLinksWarm(): void
+    {
+        $link = $this->seedShortLink();
+        $type = new ShortLinkType();
+        $token = $type->normalizeValue($link);
+        $padded = "{shortLink:00$link->id:url}";
+        $other = $type->normalizeValue($this->seedShortLink());
+        $unchanged = $type->element($other);
+        $cached = $type->element($token);
+        self::assertNotNull($cached);
+        self::assertNotNull($unchanged);
+        self::assertNotSame($link, $cached);
+        self::assertNotNull($type->element($padded));
+
+        $link->title = 'Revised';
+        $link->destinationUrl = '';
+        self::assertFalse($this->shortLinks->saveShortLink($link));
+        self::assertTrue($link->hasErrors('destinationUrl'));
+        self::assertSame($cached, $type->element($token));
+
+        $link->destinationUrl = 'https://example.com/retry';
+        self::assertTrue($this->shortLinks->saveShortLink($link));
+        self::assertSame('Revised', (new ShortLinkType())->linkLabel($padded));
+        self::assertSame('Revised', $type->linkLabel($token));
+        self::assertSame($unchanged, $type->element($other));
+    }
+
+    public function testSiteDeletionRefreshesLocalizedValuesAfterCraftResavesTheLink(): void
+    {
+        $link = $this->seedShortLink();
+        $sites = Craft::$app->getSites();
+        $original = $sites->getCurrentSite();
+        $site = $sites->getAllSites()[1];
+        $local = ShortLink::find()->id($link->id)->siteId($site->id)->status(null)->one();
+        self::assertInstanceOf(ShortLink::class, $local);
+        $local->title = 'Local title';
+        self::assertTrue($this->shortLinks->saveShortLink($local));
+        $type = new ShortLinkType();
+        $token = $type->normalizeValue($link);
+        try {
+            $sites->setCurrentSite($site);
+            self::assertSame('Local title', $type->linkLabel($token));
+            Craft::$app->getElements()->deleteElementForSite($local);
+            $fresh = ShortLink::find()->id($link->id)->siteId($site->id)->status(null)->one();
+            self::assertInstanceOf(ShortLink::class, $fresh);
+            self::assertNotSame('Local title', $fresh->title);
+            self::assertSame($fresh->title, $type->linkLabel($token));
+        } finally {
+            $sites->setCurrentSite($original);
+        }
+    }
+
+    public function testRestorationRefreshesCachedMissesAcrossRequestedSites(): void
+    {
+        $link = $this->seedShortLink();
+        $type = new ShortLinkType();
+        $token = $type->normalizeValue($link);
+        $elements = Craft::$app->getElements();
+        $sites = Craft::$app->getSites();
+        $original = $sites->getCurrentSite();
+        self::assertTrue($elements->deleteElement($link));
+        try {
+            foreach ($sites->getAllSites() as $site) {
+                $sites->setCurrentSite($site);
+                self::assertTrue($type->isValueEmpty($token));
+            }
+            self::assertTrue($elements->restoreElement($link));
+            foreach ($sites->getAllSites() as $site) {
+                $sites->setCurrentSite($site);
+                self::assertSame($site->id, $type->element($token)?->siteId);
+            }
+        } finally {
+            $sites->setCurrentSite($original);
+        }
+    }
+
+    public function testRolledBackUpdateDiscardsTheTemporaryLabel(): void
+    {
+        $link = $this->seedShortLink();
+        $type = new ShortLinkType();
+        $token = $type->normalizeValue($link);
+        $original = ShortLink::find()->id($link->id)->status(null)->one();
+        self::assertInstanceOf(ShortLink::class, $original);
+        $transaction = Craft::$app->getDb()->beginTransaction();
+        try {
+            $link->title = 'Temporary';
+            self::assertTrue(Craft::$app->getElements()->saveElement($link));
+            self::assertSame('Temporary', $type->linkLabel($token));
+            self::assertSame($type->element($token), $type->element($token));
+        } finally {
+            $transaction->rollBack();
+        }
+        self::assertSame($original->title, $type->linkLabel($token));
+    }
+
+    public function testRolledBackDeletionDiscardsTheTemporaryMiss(): void
+    {
+        $link = $this->seedShortLink();
+        $type = new ShortLinkType();
+        $token = $type->normalizeValue($link);
+        $transaction = Craft::$app->getDb()->beginTransaction();
+        try {
+            self::assertTrue(Craft::$app->getElements()->deleteElement($link));
+            self::assertTrue($type->isValueEmpty($token));
+        } finally {
+            $transaction->rollBack();
+        }
+        self::assertSame($link->getUrl(), $type->renderValue($token));
     }
 
     public function testExpiredAndPendingReferencesRemainValidOutsideThePicker(): void

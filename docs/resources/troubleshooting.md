@@ -6,6 +6,12 @@ Solutions to common ShortLink Manager issues.
 
 Check that your account **Language** is Norwegian Bokmål. Changing the formatting locale alone leaves the interface language unchanged. If you use custom translations, check the [Bokmål override path](translations.md) for this plugin. Shared controls use `translations/nb/lindemannrock-base.php`.
 
+## Why does a Link field still show the previous short URL?
+
+Craft remembers the URL on each Link field value after you first render it. If your import or queue job changes a short link, finish the outer transaction and reload the entry before [rendering the field again](../feature-tour/integrations.md#render-a-short-link). Rolling back a nested savepoint alone can leave temporary values visible until the outer transaction ends.
+
+If the URL is correct but the label still shows the old title, check whether the editor entered a custom label. Clear it to use the short link’s current title. If another process made the change, start a fresh request or restart the long-running worker to pick it up.
+
 ## Short link returns 404 or redirects to the wrong page
 
 **Check the basics first:**
