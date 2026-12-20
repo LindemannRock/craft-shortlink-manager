@@ -331,11 +331,11 @@ If the original works across sites but the copy sends visitors to the homepage o
 
 Older copies can show the new code in the control panel while Craft still has the original slug for other sites. Saving the copy brings those slugs into sync. New duplicates use the same code across sites, but updating the plugin alone leaves existing copies unchanged.
 
-## A short link opens the entry in another language
+## A short link opens a page in another language
 
-Open the short link in the control panel and switch to the site where the redirect went wrong. Check that the selected entry exists on that site and has its own URL. If it had no local URL when you created the link, the site kept the starting site’s destination.
+Open the short link in the control panel and switch to the affected site. Check that the selected entry, category, product, or variant exists there and has a local URL. If it had no local URL when you created the link, that site kept the starting site’s destination.
 
-Older versions could also copy the starting site’s URL even when a translation existed. Updating the plugin leaves existing links unchanged. If you want the local entry URL, confirm the entry selection on the affected site, save that link and test its public short URL. Leave any intentional site-specific destinations in place.
+Older versions could also copy the starting site’s URL even when a translation existed. Updating the plugin leaves existing links unchanged. To correct one link, confirm the selection on the affected site, save it, and open its public short URL. For a variant, check that the right product option is still selected. Leave intentional site-specific destinations in place.
 
 ## Multisite short links all resolve to the same site
 

@@ -6,7 +6,7 @@ Shorten any URL in the Control Panel — no code required. Every short link gets
 
 - Share short, readable URLs in emails, social posts, or print — instead of long slugs nobody types.
 - Create vanity links for campaigns: `/s/summer-sale` instead of `/s/abc123XY`.
-- Attach a short link to an entry, category, asset, or Commerce product so its destination stays in sync when the element URL changes.
+- Attach a short link to an entry, category, asset, Commerce product, or variant so its destination stays in sync when the element URL changes.
 - Schedule links with post and expiry dates: a Black Friday link that goes live at midnight and expires the next day.
 - Track per-link clicks with analytics, or disable tracking for specific links.
 
@@ -98,9 +98,9 @@ Instead of entering a destination URL manually, you can link a short link to a C
 
 To link to a Craft element, use the element picker in the edit screen. The destination URL field is populated automatically and kept in sync.
 
-When you create a short link with the **Entry** picker, each site starts with that entry’s local URL. For example, the same code can send English visitors to `/news` and French visitors to `/fr/actualites` from the first click. If the entry is missing on a site or has no URL there, that site keeps the destination from the site where you created the link.
+When you choose an **Entry**, **Category**, **Product**, or **Variant**, each site starts with the local URL for that selection. The same code can send English visitors to `/news` and French visitors to `/fr/actualites` from the first click. If you choose a blue shirt, for example, the French link keeps the variant selection in the local product URL, such as `/fr/chemises?variant=42`.
 
-You can later choose a different entry or enter a custom URL on one site. Saving the link on another site leaves that choice in place.
+If the selection is missing on a site or has no URL there, that site keeps the destination from the site where you created the link. You can later choose a different destination on one site. Saving the link on another site leaves that choice in place.
 
 ## Bulk actions
 

@@ -11,12 +11,17 @@ declare(strict_types=1);
 namespace lindemannrock\shortlinkmanager\tests\Integration;
 
 use Craft;
+use craft\base\ElementInterface;
+use craft\behaviors\FieldLayoutBehavior;
 use craft\db\Query;
 use craft\elements\actions\Duplicate;
+use craft\elements\Category;
 use craft\elements\Entry;
 use craft\enums\PropagationMethod;
 use craft\fieldlayoutelements\CustomField;
 use craft\fieldlayoutelements\entries\EntryTitleField;
+use craft\models\CategoryGroup;
+use craft\models\CategoryGroup_SiteSettings;
 use craft\models\EntryType;
 use craft\models\FieldLayout;
 use craft\models\FieldLayoutTab;
@@ -96,51 +101,167 @@ final class LocalizedDestinationTest extends TestCase
         $this->withChannel(function(Entry $entry): void {
             $target = $this->newOwner($entry, 6);
             $this->saveOwner($target);
-            $reject = static function($event): void {
-                if ($event->element instanceof ShortLink && $event->element->propagating && $event->element->siteId === 3) {
-                    throw new \RuntimeException('Reject sibling');
-                }
-            };
-            Event::on(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
-            try {
-                $this->createManualLink($target);
-                self::fail('Expected the sibling exception.');
-            } catch (\RuntimeException $exception) {
-                self::assertSame('Reject sibling', $exception->getMessage());
-            } finally {
-                Event::off(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
-            }
-            self::assertNull($this->shortLinks->getByCode('sl-test-manual-entry'));
-            self::assertFalse(ShortLinkContentRecord::find()->where(['elementId' => $target->id])->exists());
+            $this->assertFailedCreationRollsBack($target);
             $this->assertManualDestinations($this->createManualLink($target), $target);
         });
     }
 
-    private function createManualLink(Entry $target): ShortLink
+    private function assertFailedCreationRollsBack(ElementInterface $target): void
+    {
+        $reject = static function($event): void {
+            if ($event->element instanceof ShortLink && $event->element->propagating && $event->element->siteId === 3) {
+                throw new \RuntimeException('Reject sibling');
+            }
+        };
+        Event::on(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
+        try {
+            $this->createManualLink($target);
+            self::fail('Expected the sibling exception.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Reject sibling', $exception->getMessage());
+        } finally {
+            Event::off(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $reject);
+        }
+        self::assertNull($this->shortLinks->getByCode('sl-test-manual-target'));
+        self::assertFalse(ShortLinkContentRecord::find()->where(['elementId' => $target->id])->exists());
+    }
+
+    public function testManualCategoryStartsWithLocalUrlsAndKeepsFallbackWithoutAUrl(): void
+    {
+        $name = 'trees' . bin2hex(random_bytes(5));
+        $group = new CategoryGroup(['name' => $name, 'handle' => $name]);
+        $group->setSiteSettings(array_map(static fn($site) => new CategoryGroup_SiteSettings([
+            'siteId' => $site->id,
+            'hasUrls' => $site->id !== 2,
+            'uriFormat' => $name . '/{slug}',
+            'template' => 'tree',
+        ]), Craft::$app->sites->getAllSites()));
+        try {
+            self::assertTrue(Craft::$app->categories->saveGroup($group));
+            $target = new Category(['groupId' => $group->id, 'siteId' => 6, 'title' => 'Elm', 'slug' => 'elm']);
+            self::assertTrue(Craft::$app->elements->saveElement($target));
+            $this->trackElementForCleanup($target->id);
+            $this->assertPickerDestinations($target);
+        } finally {
+            if ($group->id) {
+                Craft::$app->categories->deleteGroup($group);
+            }
+        }
+    }
+
+    #[TestWith(['product'])]
+    #[TestWith(['variant'])]
+    public function testManualCommerceTargetUsesLocalProductUrlsAndKeepsSelection(string $kind): void
+    {
+        $commerce = Craft::$app->plugins->getPlugin('commerce');
+        $pluginClass = 'craft\\commerce\\Plugin';
+        if (!$commerce instanceof $pluginClass) {
+            self::markTestSkipped('Commerce is not installed in this project.');
+        }
+
+        $productClass = 'craft\\commerce\\elements\\Product';
+        $variantClass = 'craft\\commerce\\elements\\Variant';
+        $typeClass = 'craft\\commerce\\models\\ProductType';
+        $siteClass = 'craft\\commerce\\models\\ProductTypeSite';
+        $name = 'shirts' . bin2hex(random_bytes(5));
+        $type = new $typeClass([
+            'name' => $name, 'handle' => $name, 'hasProductTitleField' => true,
+            'hasVariantTitleField' => true, 'maxVariants' => 2,
+        ]);
+        foreach (['productFieldLayout' => $productClass, 'variantFieldLayout' => $variantClass] as $key => $class) {
+            $behavior = $type->getBehavior($key);
+            self::assertInstanceOf(FieldLayoutBehavior::class, $behavior);
+            $behavior->setFieldLayout(new FieldLayout(['type' => $class]));
+        }
+        $sites = [];
+        foreach ([1, 2, 3, 6] as $siteId) {
+            $sites[$siteId] = new $siteClass([
+                'siteId' => $siteId, 'hasUrls' => $siteId !== 2, 'enabledByDefault' => true,
+                'uriFormat' => $name . '/{slug}', 'template' => 'product',
+            ]);
+        }
+        $type->setSiteSettings($sites);
+        $types = $commerce->getProductTypes();
+        try {
+            self::assertTrue($types->saveProductType($type));
+            $product = new $productClass([
+                'typeId' => $type->id, 'siteId' => 6, 'title' => 'Tee', 'slug' => 'tee',
+                'postDate' => new \DateTime('-1 day'), 'enabled' => true, 'enabledForSite' => true,
+            ]);
+            $variants = [];
+            foreach (['Red', 'Blue'] as $color) {
+                $variant = new $variantClass(['title' => $color, 'isDefault' => $color === 'Red', 'enabled' => true]);
+                $variant->setSku($name . '-' . $color);
+                $variant->setPrice(25);
+                $variants[] = $variant;
+            }
+            $product->setVariants($variants);
+            self::assertTrue(Craft::$app->elements->saveElement($product), json_encode($product->getErrors()));
+            $this->trackElementForCleanup($product->id);
+            $target = $product;
+            if ($kind === 'variant') {
+                $target = $variantClass::find()->siteId(6)->sku($name . '-Blue')->one();
+                self::assertInstanceOf($variantClass, $target);
+                self::assertFalse($target->isDefault);
+                self::assertSame($product->getUrl() . '?variant=' . $target->id, $target->getUrl());
+            }
+            self::assertNull(Craft::$app->elements->getElementById($target->id, $target::class, 4));
+            $this->assertPickerDestinations($target);
+        } finally {
+            if ($type->id) {
+                $types->deleteProductTypeById($type->id);
+            }
+        }
+    }
+
+    private function assertPickerDestinations(ElementInterface $target): void
+    {
+        $local = Craft::$app->elements->getElementById($target->id, $target::class, 2);
+        self::assertNotNull($local);
+        self::assertNull($local->getUrl());
+        $urls = [];
+        foreach ([1, 3, 6] as $siteId) {
+            $urls[] = Craft::$app->elements->getElementById($target->id, $target::class, $siteId)->getUrl();
+        }
+        self::assertNotContains(null, $urls);
+        self::assertCount(3, array_unique($urls));
+        $this->assertFailedCreationRollsBack($target);
+        $link = $this->createManualLink($target);
+        $this->assertManualDestinations($link, $target);
+        $french = $this->shortLinks->getById($link->id, 3);
+        $french->elementId = $french->elementType = null;
+        $french->destinationUrl = 'https://example.test/fr/custom';
+        self::assertTrue($this->shortLinks->saveShortLink($french));
+        self::assertTrue($this->shortLinks->saveShortLink($link));
+        self::assertSame($french->destinationUrl, $this->shortLinks->getByCode($link->slug, 3)->destinationUrl);
+        $this->assertLocalizedCopy($link, 3, $link->slug . '-1');
+    }
+
+    private function createManualLink(ElementInterface $target): ShortLink
     {
         $link = $this->shortLinks->createShortLink([
             'type' => 'vanity',
             'element' => $target,
-            'code' => 'sl-test-manual-entry',
+            'code' => 'sl-test-manual-target',
         ]);
         self::assertInstanceOf(ShortLink::class, $link);
         $this->trackShortLinkForCleanup($link);
         return $link;
     }
 
-    private function assertManualDestinations(ShortLink $link, Entry $target): void
+    private function assertManualDestinations(ShortLink $link, ElementInterface $target): void
     {
         $rows = (new Query())->from('{{%shortlinkmanager_content}}')
             ->where(['shortLinkId' => $link->id])->indexBy('siteId')->all();
         self::assertCount(8, $rows);
         foreach (Craft::$app->sites->getAllSiteIds() as $siteId) {
-            $local = Entry::find()->id($target->id)->siteId($siteId)->one();
+            $local = $target::find()->id($target->id)->siteId($siteId)->one();
             $expected = $local?->getUrl() ?? $target->getUrl();
             $fresh = $this->shortLinks->getByCode($link->slug, $siteId);
             self::assertInstanceOf(ShortLink::class, $fresh);
             self::assertSame('manual', $fresh->shortLinkType);
             self::assertSame($target->id, (int)$rows[$siteId]['elementId']);
-            self::assertSame(Entry::class, $rows[$siteId]['elementType']);
+            self::assertSame($target::class, $rows[$siteId]['elementType']);
             self::assertSame($expected, $rows[$siteId]['destinationUrl'], "Origin $target->siteId, site $siteId");
             self::assertSame($expected, $fresh->destinationUrl);
         }

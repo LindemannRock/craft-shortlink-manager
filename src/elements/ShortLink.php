@@ -14,6 +14,7 @@ use craft\elements\actions\Delete;
 use craft\elements\actions\Duplicate;
 use craft\elements\actions\Restore;
 use craft\elements\actions\SetStatus;
+use craft\elements\Category;
 use craft\elements\db\EagerLoadPlan;
 use craft\elements\db\ElementQueryInterface;
 use craft\elements\Entry;
@@ -23,6 +24,7 @@ use craft\helpers\Html;
 use craft\models\FieldLayout;
 use lindemannrock\base\helpers\DateFormatHelper;
 use lindemannrock\base\helpers\DbHelper;
+use lindemannrock\base\helpers\PluginHelper;
 use lindemannrock\base\helpers\SlugHandleHelper;
 use lindemannrock\base\helpers\UrlSafetyHelper;
 use lindemannrock\logginglibrary\traits\LoggingTrait;
@@ -1711,12 +1713,13 @@ class ShortLink extends Element
                     $this->destinationUrl = $target?->getUrl() ?? '';
                 }
             } elseif (
-                $this->shortLinkType === 'manual' && $this->elementType === Entry::class && $this->elementId &&
-                $this->propagating && $this->firstSave && $this->isNewForSite && !$this->duplicateOf && !$contentRecord->id
+                $this->shortLinkType === 'manual' && $this->elementId &&
+                $this->propagating && $this->firstSave && $this->isNewForSite && !$this->duplicateOf && !$contentRecord->id &&
+                $this->supportsLocalizedDestination()
             ) {
                 // Only initialize the cloned destination. Keep the origin URL if this site has no usable translation.
-                $entry = Craft::$app->elements->getElementById($this->elementId, Entry::class, $this->siteId);
-                $this->destinationUrl = $entry?->getUrl() ?: $this->destinationUrl;
+                $target = Craft::$app->elements->getElementById($this->elementId, $this->elementType, $this->siteId);
+                $this->destinationUrl = $target?->getUrl() ?: $this->destinationUrl;
             }
 
             $contentRecord->elementId = $this->elementId;
@@ -1745,6 +1748,16 @@ class ShortLink extends Element
         }
 
         parent::afterSave($isNew);
+    }
+
+    private function supportsLocalizedDestination(): bool
+    {
+        return match ($this->elementType) {
+            Entry::class, Category::class => true,
+            'craft\\commerce\\elements\\Product', 'craft\\commerce\\elements\\Variant' =>
+                PluginHelper::isPluginEnabled('commerce') && class_exists($this->elementType),
+            default => false,
+        };
     }
 
     /**
