@@ -424,6 +424,15 @@ class ShortlinksController extends Controller
     {
         $service = ShortLinkManager::$plugin->shortLinks;
         $enabled = $this->request->getBodyParam('enabled');
+        if (!$link->id && Craft::$app->getIsMultiSite()) {
+            // Leave editable siblings on Craft's default during initial propagation.
+            $sites = array_column($link->getSupportedSites(), 'siteId');
+            $uneditable = array_diff($sites, Craft::$app->getSites()->getEditableSiteIds());
+            $local = $enabled === null ? $link->getEnabledForSite() : (bool)$enabled;
+            $link->setEnabledForSite([$link->siteId => $local] + array_fill_keys($uneditable, false));
+            return $service->saveShortLink($link);
+        }
+
         $original = $this->originalEnabled($link);
         if ($enabled === null || $original === (bool)$enabled) {
             return $service->saveShortLink($link);

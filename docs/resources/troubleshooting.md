@@ -12,6 +12,14 @@ Craft remembers the URL on each Link field value after you first render it. If y
 
 If the URL is correct but the label still shows the old title, check whether the editor entered a custom label. Clear it to use the short link’s current title. If another process made the change, start a fresh request or restart the long-running worker to pick it up.
 
+## Why is my new short link live on one site and disabled on another?
+
+When you create a link in the Control Panel, **Enabled** applies to the selected site. Other sites you can edit start enabled by default, even if you turned the switch off. Sites you can’t edit at the time you save receive a disabled copy.
+
+Select the affected site in the index and check the status beside the code. If the link should be live, open it, verify the destination and dates, turn on **Enabled** and save. If you can’t edit that site, ask its editor to do this. If the link went live too early, turn it off on each affected site.
+
+Changing permissions later leaves existing switches in place. Review older links separately.
+
 ## Why did my short link resume on only one site?
 
 If the link was paused globally, using **Set status → Enable** in the index or turning **Enabled** on in the editor switches off the saved preferences on all other sites. This prevents a campaign from going live elsewhere by accident. A later global enable won’t restore those preferences.

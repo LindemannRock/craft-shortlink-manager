@@ -111,6 +111,7 @@ On multi-site installs, ShortLink Manager's own permissions are not the whole st
 
 The same site scoping applies across the plugin:
 
+- **New ShortLink** checks `createLinks` and site access when you save. The selected site uses your **Enabled** choice. Other sites you can edit keep Craft’s enabled default. Copies on sites you can’t edit start disabled, even if you had access when you opened the form.
 - **Set status** checks edit access on the selected site. When you resume a globally paused link, ShortLink Manager turns off the saved switches on all other supported sites, including sites you can’t edit. This prevents publishing there without permission. Once the link is globally active, enabling another site preserves existing site choices.
 - **Folder & tag bulk actions** only affect links on sites the user can edit — links on other sites are silently skipped.
 - **CSV export** includes only links from sites that are both enabled for the plugin *and* editable by the exporting user. If no sites qualify, the export shows "No shortlinks to export."

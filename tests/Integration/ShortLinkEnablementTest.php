@@ -222,14 +222,46 @@ final class ShortLinkEnablementTest extends TestCase
         }
     }
 
-    private function submitEditor(ShortLink $link, bool $original, bool $enabled): ShortLink
+    #[TestWith([true])]
+    #[TestWith([false])]
+    #[TestWith([null])]
+    public function testEditorCreationOnlyPublishesOnEditableSites(?bool $enabled): void
+    {
+        $app = Craft::$app;
+        $sites = $app->sites->getAllSites();
+        $origin = $sites[1];
+        $other = $sites[2];
+        $editor = $this->createTestUser(self::MARKER);
+        self::assertTrue($app->userPermissions->saveUserPermissions($editor->id, [
+            'shortLinkManager:manageLinks',
+            'shortLinkManager:createLinks',
+            'editSite:' . $origin->uid,
+            'editSite:' . $other->uid,
+        ]));
+        $link = new ShortLink([
+            'siteId' => $origin->id,
+            'linkType' => 'vanity',
+            'code' => str_replace('_', '-', $this->nextTestMarker(self::MARKER, 'launch')),
+        ]);
+
+        $saved = $this->submitEditor($link, null, $enabled, $editor);
+        $this->trackShortLinkForCleanup($saved);
+        foreach ($sites as $site) {
+            $expected = $site === $origin ? ($enabled ?? true) : $site === $other;
+            $fresh = $this->assertStoredState($saved->id, $site->id, true, $expected);
+            self::assertSame('https://example.org/edited', $fresh->destinationUrl);
+        }
+    }
+
+    private function submitEditor(ShortLink $link, ?bool $original, ?bool $enabled, ?\craft\elements\User $editor = null): ShortLink
     {
         $app = Craft::$app;
         $user = $app->getUser();
         $previous = $user->getIdentity();
         $request = $app->get('request');
         try {
-            $user->setIdentity($app->users->getUserById(1));
+            $user->setIdentity($editor ?? $app->users->getUserById(1));
+            $app->sites->refreshSites();
             $post = new class() extends \craft\web\Request {
                 public function getIsPost(): bool
                 {
@@ -241,16 +273,21 @@ final class ShortLinkEnablementTest extends TestCase
                     return false;
                 }
             };
-            $post->setBodyParams([
+            $params = [
                 'siteId' => $link->siteId,
                 'linkId' => $link->id,
                 'linkType' => $link->linkType,
                 'code' => $link->code,
                 'destinationUrl' => 'https://example.org/edited',
-                'originalSiteId' => (string)$link->siteId,
-                'originalEnabled' => (string)(int)$original,
-                'enabled' => $enabled ? '1' : '',
-            ]);
+            ];
+            if ($original !== null) {
+                $params['originalSiteId'] = (string)$link->siteId;
+                $params['originalEnabled'] = (string)(int)$original;
+            }
+            if ($enabled !== null) {
+                $params['enabled'] = $enabled ? '1' : '';
+            }
+            $post->setBodyParams($params);
             $app->set('request', $post);
             $controller = new class('shortlinks', ShortLinkManager::$plugin) extends ShortlinksController {
                 public ShortLink $saved;
@@ -270,6 +307,7 @@ final class ShortLinkEnablementTest extends TestCase
         } finally {
             $app->set('request', $request);
             $user->setIdentity($previous);
+            $app->sites->refreshSites();
         }
     }
 

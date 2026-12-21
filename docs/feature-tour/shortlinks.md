@@ -34,6 +34,12 @@ Go to **ShortLink Manager → New ShortLink** in the Control Panel.
 - **Folder** — assign the link to an organizational folder (one folder per link). Folders are managed at **ShortLink Manager → Folders & Tags**.
 - **Tags** — assign one or more tags to the link (comma-separated). Tags are managed at **ShortLink Manager → Folders & Tags**.
 
+### Which sites go live when you save?
+
+On a multisite installation, **Enabled** controls the site you selected. When you first save a short link in the Control Panel, Craft also creates copies on the other sites. Sites you can’t edit start disabled. Other sites you can edit start enabled by default.
+
+Suppose you can edit English and French but someone else manages German. If you create the link in English with **Enabled** off, French can still go live immediately. German keeps its destination and stays disabled. For a coordinated launch, set a future **Post Date** before saving and check each site’s switch before that date.
+
 The entry sidebar also shows an attached short link without leaving the editor:
 
 ![ShortLink Manager sidebar panel on an entry edit screen, showing the short URL, copy button, and QR code preview](../images/shortlinks-element-sidebar.webp)
