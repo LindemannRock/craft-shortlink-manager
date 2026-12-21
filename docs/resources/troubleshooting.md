@@ -2,6 +2,12 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why did editing a link I just created change the primary site’s destination?
+
+Older versions could return the primary site’s copy when you [created a standalone URL](../developers/template-variables.md) on another site without passing `siteId`. Saving a new destination on that copy changed the primary site.
+
+Update ShortLink Manager and check the destination on each affected site in the control panel. Correct any saved URLs there. The update leaves existing links in place. If your template or PHP code relies on getting the primary site’s copy, pass its ID explicitly as `siteId`. Choosing a site doesn’t limit where the link is published.
+
 ## Why can I open a short link on a secondary site but get a 403 when I save?
 
 Older versions could check the wrong site when you had access to just one secondary site. Update ShortLink Manager, reopen the form on the intended site and try again. You don’t need to grant access to the primary site.

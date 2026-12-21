@@ -64,6 +64,49 @@ final class ShortLinkEnablementTest extends TestCase
         }
     }
 
+    #[TestWith(['twig', false])]
+    #[TestWith(['variable', true])]
+    #[TestWith(['service', null])]
+    public function testStandaloneCreationSiteAndLocalizedEdit(string $creator, ?bool $enabled): void
+    {
+        $sites = Craft::$app->getSites();
+        $original = $sites->getCurrentSite();
+        $primary = $sites->getPrimarySite()->id;
+        $ids = $sites->getAllSiteIds();
+        $secondary = $ids[1] ?? $primary;
+        try {
+            foreach ([
+                [$primary, [], $primary],
+                [$primary, ['siteId' => $secondary], $secondary],
+                [$secondary, ['siteId' => $primary], $primary],
+                [$secondary, [], $secondary],
+                [$secondary, ['siteId' => null], $secondary],
+            ] as [$current, $options, $expected]) {
+                $sites->setCurrentSite($current);
+                $options['url'] = 'https://example.org/original';
+                if ($enabled !== null) {
+                    $options['enabled'] = $enabled;
+                }
+                if ($creator === 'twig') {
+                    $options += ['type' => 'vanity', 'code' => 'sl-test-' . bin2hex(random_bytes(5))];
+                }
+
+                $link = $this->createLink($creator, $options);
+                self::assertSame($expected, $link->siteId);
+                self::assertSame($options['url'], $link->destinationUrl);
+                $link->destinationUrl = 'https://example.org/edited';
+                self::assertTrue($this->shortLinks->saveShortLink($link));
+                foreach ($ids as $id) {
+                    $fresh = $this->assertStoredState($link->id, $id, $enabled ?? true, true);
+                    self::assertSame($link->code, $fresh->code);
+                    self::assertSame($id === $expected ? $link->destinationUrl : $options['url'], $fresh->destinationUrl);
+                }
+            }
+        } finally {
+            $sites->setCurrentSite($original);
+        }
+    }
+
     private function createLink(string $creator, array $options): ShortLink
     {
         if ($creator === 'twig') {

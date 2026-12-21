@@ -71,7 +71,6 @@ class ShortLinksService extends Component
             $shortLinkedElement = $options['element'];
             $element->elementId = $shortLinkedElement->id;
             $element->elementType = get_class($shortLinkedElement);
-            $element->siteId = $shortLinkedElement->siteId ?? Craft::$app->getSites()->currentSite->id;
             $element->destinationUrl = $shortLinkedElement->getUrl() ?? '';
         }
 
@@ -80,7 +79,8 @@ class ShortLinksService extends Component
         $element->linkType = $options['type'] ?? $options['linkType'] ?? 'code';
         $element->shortLinkType = $options['shortLinkType'] ?? 'manual';
         $element->destinationUrl = $options['url'] ?? $options['destinationUrl'] ?? $element->destinationUrl ?? '';
-        $element->siteId = $options['siteId'] ?? $element->siteId ?? Craft::$app->getSites()->currentSite->id;
+        // A new Craft element already has the primary site, even on a secondary site.
+        $element->siteId = $options['siteId'] ?? $options['element']->siteId ?? Craft::$app->getSites()->currentSite->id;
         $element->httpCode = $options['httpCode'] ?? $settings->defaultHttpCode ?? 302;
         $element->enabled = $options['enabled'] ?? true;
         $element->dateExpired = $options['dateExpired'] ?? $options['expiresAt'] ?? null;

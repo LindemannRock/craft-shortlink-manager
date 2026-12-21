@@ -99,7 +99,9 @@ Get an existing short link, or create one if it does not exist. The behavior dep
 
 ### `create(options)` @since(5.0.0)
 
-Create a new short link.
+Create a new short link. For a standalone URL, the returned link belongs to Craft’s current site. For example, if you create a link on the German site and then save a new destination on the returned link, only the German destination changes.
+
+Pass `siteId` to choose a specific site. If you omit it or pass `null`, an element link uses the target element’s site when available. The same rules apply to the PHP variable’s `create()` method and `ShortLinksService::createShortLink()`.
 
 ```twig
 {# Create a link for an entry #}
@@ -126,7 +128,7 @@ Create a new short link.
 | `linkType` | `string` | `'code'` or `'vanity'` (default: `'code'`) |
 | `shortLinkType` | `string` | `'auto'` or `'manual'` (default: `'manual'`) |
 | `httpCode` | `int` | HTTP redirect status (default: from settings) |
-| `siteId` | `int` | Site ID (default: current site) |
+| `siteId` | `int` | Site of the returned link. Defaults to the target element’s site or, for a standalone URL, the current site. |
 | `enabled` | `bool` | Whether the link is enabled (default: `true`) |
 | `dateExpired` | `string\|DateTime` | Expiry date |
 | `expiredRedirectUrl` | `string` | Where to redirect when expired |
