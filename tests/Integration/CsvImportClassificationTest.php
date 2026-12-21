@@ -15,6 +15,7 @@ use craft\console\Application as ConsoleApplication;
 use craft\console\User as ConsoleUser;
 use craft\db\Query;
 use craft\helpers\Db;
+use craft\services\Elements;
 use craft\web\Request;
 use craft\web\Session;
 use lindemannrock\base\helpers\SlugHandleHelper;
@@ -23,6 +24,8 @@ use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use yii\base\Event;
 use yii\web\Response;
 
 #[CoversClass(ImportExportController::class)]
@@ -442,11 +445,125 @@ final class CsvImportClassificationTest extends TestCase
         }
     }
 
+    public static function interruptionCases(): array
+    {
+        return [
+            'primary validation' => ['invalid', 0, 1, 1, false],
+            'localized validation continues' => ['invalid', 1, 3, 1, false],
+            'before write' => ['before', 1, 2, 1, false],
+            'rollback after content write' => ['rollback', 1, 2, 1, false],
+            'committed callback' => ['after', 1, 3, 0, true],
+            'completion signal interrupted' => ['unknown', 1, 2, 0, true],
+            'unrelated commit during callback' => ['nested', 1, 2, 0, true],
+            'successful completion after another transaction' => ['normal', 1, 4, 0, true],
+            'earlier permission failure and rollback' => ['denied', 2, 2, 2, false],
+            'caller owns transaction' => ['outer', 1, 0, 0, true],
+        ];
+    }
+
+    #[DataProvider('interruptionCases')]
+    public function testInterruptedRowsAreReportedOnce(string $case, int $index, int $imported, int $failed, bool $localized): void
+    {
+        $sites = array_values(Craft::$app->getSites()->getAllSites());
+        $permissions = ['shortLinkManager:importLinks'];
+        $code = $this->importCode('group');
+        $other = $this->importCode('next');
+        $filename = $this->importFilename('group');
+        $rows = [];
+        foreach (array_slice($sites, 0, 3) as $i => $site) {
+            if ($case !== 'denied' || $i !== 1) {
+                $permissions[] = 'editSite:' . $site->uid;
+            }
+            $rows[] = [$code, "https://example.com/$i", (string)$site->id];
+        }
+        $rows[] = [$other, 'https://example.com/next', (string)$sites[0]->id];
+        $db = Craft::$app->getDb();
+        $transaction = $case === 'outer' ? $db->beginTransaction() : null;
+        $event = match ($case) {
+            'invalid' => ShortLink::EVENT_AFTER_VALIDATE,
+            'before' => ShortLink::EVENT_BEFORE_SAVE,
+            'rollback', 'unknown', 'denied', 'normal', 'nested' => ShortLink::EVENT_AFTER_SAVE,
+            default => Elements::EVENT_AFTER_SAVE_ELEMENT,
+        };
+        $source = in_array($case, ['after', 'outer'], true) ? Elements::class : ShortLink::class;
+        $listener = static function($e) use ($code, $sites, $index, $case, $db): void {
+            $link = $e->element ?? $e->sender;
+            if (!$link instanceof ShortLink || $link->propagating || $link->code !== $code || $link->siteId !== $sites[$index]->id) {
+                return;
+            }
+            if ($case === 'invalid') {
+                $link->addError('destinationUrl', 'Rejected by validator');
+                return;
+            }
+            if ($case === 'normal' || $case === 'nested') {
+                $db->onAfterTransaction(static function() use ($case, $db): void {
+                    $db->transaction(static fn() => $db->createCommand('SELECT 1')->queryScalar());
+                    if ($case === 'nested') {
+                        throw new \RuntimeException('Unrelated transaction finished');
+                    }
+                });
+                return;
+            }
+            if ($case === 'unknown') {
+                $db->onAfterTransaction(static fn() => throw new \RuntimeException('Completion callback'));
+                return;
+            }
+            throw new \RuntimeException('Save interrupted');
+        };
+        Event::on($source, $event, $listener);
+        try {
+            $result = $this->previewAndImport(['code', 'destinationUrl', 'siteId'], $rows, $filename, $permissions);
+            self::assertCount(4, $result['preview']['validRows']);
+            self::assertNotNull($this->linkIdByCode($other));
+            $id = $this->linkIdByCode($code);
+            if ($index === 0) {
+                self::assertNull($id);
+            } else {
+                self::assertNotNull($id);
+                self::assertSame('https://example.com/0', $this->contentDestination($id, $sites[0]->id));
+                self::assertSame('https://example.com/' . (int)$localized, $this->contentDestination($id, $sites[1]->id));
+                self::assertSame('https://example.com/' . (in_array($case, ['invalid', 'normal'], true) ? 2 : 0), $this->contentDestination($id, $sites[2]->id));
+            }
+            self::assertSame($imported, $this->historyValue($filename, 'imported'));
+            self::assertSame($failed, $this->historyValue($filename, 'failed'));
+            self::assertStringContainsString("$imported shortlinks imported", $result['notice']);
+            if ($case === 'normal') {
+                self::assertSame('', $result['error']);
+            } elseif ($index < 2 && ($case !== 'invalid' || !$index)) {
+                self::assertStringContainsString($code, $result['error']);
+                self::assertStringContainsString('not processed', $result['error']);
+            }
+            if ($localized && $case !== 'normal') {
+                self::assertStringContainsString($case === 'after' ? 'Changes were saved' : 'Could not confirm', $result['error']);
+                self::assertStringContainsString('Site ID ' . $sites[1]->id, $result['error']);
+            }
+            if ($transaction) {
+                self::assertSame(1, $transaction->getLevel());
+            }
+        } finally {
+            Event::off($source, $event, $listener);
+            $transaction?->rollBack();
+        }
+        if ($case === 'after' || $case === 'rollback') {
+            $retry = $this->importFilename('retry');
+            $rows[] = [$this->importCode('fresh'), 'https://example.com/fresh', (string)$sites[0]->id];
+            $result = $this->previewAndImport(['code', 'destinationUrl', 'siteId'], $rows, $retry, $permissions);
+            self::assertCount(4, $result['preview']['duplicateRows']);
+            self::assertSame(1, $this->historyValue($retry, 'imported'));
+            self::assertSame(0, $this->historyValue($retry, 'failed'));
+            self::assertSame($id, $this->linkIdByCode($code));
+        }
+        if ($transaction) {
+            self::assertNull($this->linkIdByCode($code));
+            self::assertSame(0, $this->historyCount($filename));
+        }
+    }
+
     /**
      * @param array<int, string> $mapping
      * @param list<list<string>> $rows
      * @param list<string> $permissions
-     * @return array{preview: array<string, mixed>}
+     * @return array{preview: array<string, mixed>, notice: string, error: string}
      */
     private function previewAndImport(array $mapping, array $rows, string $filename, array $permissions): array
     {
@@ -464,7 +581,8 @@ final class CsvImportClassificationTest extends TestCase
             $preview = $controller->templateVariables;
             $controller->actionImport();
 
-            return ['preview' => $preview];
+            $session = Craft::$app->getSession();
+            return ['preview' => $preview, 'notice' => $session->get('notice', ''), 'error' => $session->get('error', '')];
         });
     }
 

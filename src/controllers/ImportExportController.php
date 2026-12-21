@@ -21,6 +21,9 @@ use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\records\ImportHistoryRecord;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
 use yii\base\DynamicModel;
+use yii\base\Event;
+use yii\db\Connection;
+use yii\helpers\Html;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
@@ -534,12 +537,14 @@ class ImportExportController extends Controller
             $rowsBySlug[$slug][] = $row;
         }
 
+        $warnings = [];
         foreach ($rowsBySlug as $slugRows) {
+            // Start each attempted row as failed. Missing indexes were never reached.
+            $outcomes = [0 => 'failed'];
             try {
                 $primaryRow = $slugRows[0];
                 $siteId = (int)($primaryRow['resolvedSiteId'] ?? $primaryRow['siteId'] ?? Craft::$app->getSites()->getCurrentSite()->id);
                 if (!$this->canImportToSite($siteId)) {
-                    $failed += count($slugRows);
                     continue;
                 }
 
@@ -554,7 +559,6 @@ class ImportExportController extends Controller
 
                 if ($shortLink->shortLinkType === 'auto') {
                     if (!$shortLink->elementId) {
-                        $failed += count($slugRows);
                         continue;
                     }
 
@@ -564,7 +568,6 @@ class ImportExportController extends Controller
                         '*'
                     );
                     if (!$element || !$element->getUrl()) {
-                        $failed += count($slugRows);
                         continue;
                     }
 
@@ -604,23 +607,19 @@ class ImportExportController extends Controller
                 $enabledBySite[$siteId] = (bool)$primaryRow['enabled'];
                 $shortLink->setEnabledForSite($enabledBySite);
 
-                if (!ShortLinkManager::$plugin->shortLinks->saveShortLink($shortLink)) {
-                    $failed += count($slugRows);
+                if (!$this->saveImportRow($shortLink, $outcomes[0])) {
                     continue;
                 }
 
-                $imported++;
-
                 // Apply additional site-specific rows for the same code/slug.
-                foreach (array_slice($slugRows, 1) as $siteRow) {
+                foreach (array_slice($slugRows, 1, null, true) as $index => $siteRow) {
+                    $outcomes[$index] = 'failed';
                     $siteRowSiteId = (int)($siteRow['resolvedSiteId'] ?? $siteRow['siteId'] ?? 0);
                     if ($siteRowSiteId <= 0) {
-                        $failed++;
                         continue;
                     }
 
                     if (!$this->canImportToSite($siteRowSiteId)) {
-                        $failed++;
                         continue;
                     }
 
@@ -631,7 +630,6 @@ class ImportExportController extends Controller
                         ->one();
 
                     if (!$siteVariant) {
-                        $failed++;
                         continue;
                     }
 
@@ -657,15 +655,34 @@ class ImportExportController extends Controller
                         $siteVariant->destinationUrl = (string)($siteRow['destinationUrl'] ?? '');
                     }
 
-                    if (!ShortLinkManager::$plugin->shortLinks->saveShortLink($siteVariant)) {
-                        $failed++;
-                        continue;
-                    }
-
-                    $imported++;
+                    $this->saveImportRow($siteVariant, $outcomes[$index]);
                 }
-            } catch (\Throwable) {
-                $failed += count($slugRows);
+            } catch (\Throwable $exception) {
+                $index = array_key_last($outcomes);
+                if ($outcomes[$index] === 'failed') {
+                    $outcomes[$index] = 'interrupted';
+                }
+                $this->logWarning('CSV import interrupted', [
+                    'code' => $slugRows[$index]['code'],
+                    'siteId' => $slugRows[$index]['resolvedSiteId'] ?? null,
+                    'outcome' => $outcomes[$index],
+                    'exception' => $exception::class,
+                ]);
+            } finally {
+                foreach ($slugRows as $index => $row) {
+                    $outcome = $outcomes[$index] ?? 'unprocessed';
+                    if ($outcome === 'saved' || $outcome === 'committed') {
+                        $imported++;
+                    } elseif ($outcome === 'failed' || $outcome === 'interrupted') {
+                        $failed++;
+                    }
+                    if ($outcome !== 'saved' && $outcome !== 'failed') {
+                        $site = $row['resolvedSiteName'] ?? $row['siteHandle'] ?? '';
+                        $id = $row['resolvedSiteId'] ?? $row['siteId'] ?? '';
+                        $label = Craft::t('shortlink-manager', 'Site ID');
+                        $warnings[$outcome][] = Html::encode(trim("{$row['code']} — $site") . " ($label $id)");
+                    }
+                }
             }
         }
 
@@ -698,7 +715,76 @@ class ImportExportController extends Controller
             ]));
         }
 
+        $messages = [];
+        foreach ($warnings as $outcome => $links) {
+            $params = ['links' => implode(', ', $links)];
+            $messages[] = match ($outcome) {
+                'committed' => Craft::t('shortlink-manager', 'Changes were saved, but further processing failed. Check {links} before retrying.', $params),
+                'interrupted' => Craft::t('shortlink-manager', 'Could not import {links}.', $params),
+                'unprocessed' => Craft::t('shortlink-manager', 'These rows were not processed and are excluded from the totals: {links}.', $params),
+                default => Craft::t('shortlink-manager', 'Could not confirm whether changes were saved. Check {links} before retrying.', $params)
+                    . ' ' . Craft::t('shortlink-manager', 'Unconfirmed rows are excluded from the totals.'),
+            };
+        }
+        if ($messages) {
+            Craft::$app->getSession()->setError(implode(' ', $messages));
+        }
+
         return $this->redirect('shortlink-manager/import-export');
+    }
+
+    /**
+     * Keep Craft's return value for group control, independently of persistence.
+     * A propagated copy can already exist before this particular row is saved.
+     */
+    private function saveImportRow(ShortLink $link, string &$outcome): bool
+    {
+        $db = Craft::$app->getDb();
+        $outer = $db->getTransaction();
+        $events = [Connection::EVENT_BEGIN_TRANSACTION, Connection::EVENT_COMMIT_TRANSACTION, Connection::EVENT_ROLLBACK_TRANSACTION];
+        $finish = static function(Event $event) use (&$outcome): void {
+            // Craft runs callbacks before notifying observers. A new transaction
+            // during one of those callbacks cannot establish the original result.
+            if ($outcome === 'pending') {
+                $outcome = match ($event->name) {
+                    Connection::EVENT_COMMIT_TRANSACTION => 'committed',
+                    Connection::EVENT_ROLLBACK_TRANSACTION => 'failed',
+                    default => 'uncertain',
+                };
+            }
+        };
+        $written = static function(Event $event) use ($link, $db, $events, $finish, &$outcome): void {
+            if ($event->sender !== $link || $outcome !== 'failed') {
+                return;
+            }
+            // Only the owner of an outer transaction can confirm its commit.
+            if ($db->getTransaction()?->getLevel() !== 1) {
+                $outcome = 'uncertain';
+                return;
+            }
+            $outcome = 'pending';
+            foreach ($events as $name) {
+                $db->on($name, $finish, null, false);
+            }
+        };
+
+        $link->on(ShortLink::EVENT_AFTER_SAVE, $written, null, false);
+        try {
+            $success = ShortLinkManager::$plugin->shortLinks->saveShortLink($link);
+            // A normal return confirms Craft finished even if callbacks ran other transactions.
+            if ($success && $outer === null) {
+                $outcome = 'saved';
+            }
+            return $success;
+        } finally {
+            $link->off(ShortLink::EVENT_AFTER_SAVE, $written);
+            foreach ($events as $name) {
+                $db->off($name, $finish);
+            }
+            if ($outcome === 'pending') {
+                $outcome = 'uncertain';
+            }
+        }
     }
 
     public function actionClearLogs(): Response

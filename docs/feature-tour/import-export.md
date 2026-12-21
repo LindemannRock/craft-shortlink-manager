@@ -90,7 +90,11 @@ Review the import before committing:
 
 Confirm to import. ShortLink Manager groups rows by code. The first valid row creates the link. If that row fails, the rest of the group cannot be applied. Each additional site has its own permission check and save.
 
-After import, a notice shows how many links were imported and how many failed. The import is recorded in the import history.
+The completion notice and **Import History** count rows. A code saved on two sites counts as two imports. Duplicates and errors skipped in preview never enter these totals.
+
+If a save is interrupted, other codes can still import. A confirmed save counts as imported even if later processing fails. A rejected or rolled-back row counts as failed. The warning lists rows that were never processed or whose save could not be confirmed. Neither group counts toward either total.
+
+For example, if the first site saves, the second rolls back and the third is never attempted, you’ll see one imported and one failed. Note the code and site in the warning before leaving the page. History keeps the totals only. [Check the affected sites before retrying](../resources/troubleshooting.md#why-do-the-import-totals-differ-from-the-preview).
 
 ## Multi-site imports
 
@@ -138,7 +142,7 @@ The **Import History** table shows the last 20 imports with:
 - Date and time
 - Username of the importer
 - Original filename and file size
-- Count of successfully imported links
+- Count of successfully imported rows
 - Count of failed rows
 
 Click **Clear History** (requires `shortLinkManager:clearImportHistory`) to remove all history records.

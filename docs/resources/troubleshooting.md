@@ -345,6 +345,16 @@ Check the mapped `siteHandle` first. A nonblank handle wins even if the ID point
 
 Older versions could read `2x` as site 2 or show a different site in the preview when a handle was present. Updating leaves previous imports unchanged. For a code you already imported, check each site’s destination and enabled switch in the editor. Reimporting skips existing codes.
 
+## Why do the import totals differ from the preview?
+
+Compare **Import History** with the valid rows in the preview. Duplicate and invalid rows are skipped. If processing stops for a code, the totals also exclude rows that never ran and rows whose save could not be confirmed.
+
+1. Note the code and site in the warning. If it says the changes were saved, the row already counts as imported.
+2. Select that site in the short links index and open the code. Compare the destination and enabled switch with your CSV. Craft can copy a destination from the first site even when the other site’s row never ran.
+3. Correct existing codes in the editor. Uploading the same code again skips it on every site. If the code is absent, check your site access and resolve the reported problem before importing it again.
+
+Earlier versions could count saved rows as failures after an interruption. Updating leaves past history entries unchanged.
+
 ## Why is my imported short link disabled on another site?
 
 A destination can appear in the editor even when the link is disabled. Check that the CSV included a row for that site, then check **Import History** for failures. The site must be enabled in ShortLink Manager and you need Craft’s **Edit site** permission when you submit the import.
