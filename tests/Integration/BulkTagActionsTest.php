@@ -137,7 +137,8 @@ final class BulkTagActionsTest extends TestCase
             $app->set('request', $post);
             $app->set('response', new Response());
             $controller = new ShortlinksController('shortlinks', ShortLinkManager::$plugin);
-            $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [TagPivotStatement::class, [$sql]]);
+            $pivot = $app->getDb()->getSchema()->getRawTableName(ShortLinkTagRecord::tableName());
+            $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [TagPivotStatement::class, [$sql, $pivot]]);
             $result = $controller->{'actionBulk' . $action . 'Tags'}();
             self::assertTrue($result->data['success']);
 
@@ -155,15 +156,18 @@ final class BulkTagActionsTest extends TestCase
  */
 final class TagPivotStatement extends PDOStatement
 {
-    protected function __construct(private readonly object $counts)
+    protected function __construct(private readonly object $counts, private readonly string $pivot)
     {
     }
 
     public function execute(?array $params = null): bool
     {
         $result = parent::execute($params);
-        if (str_contains($this->queryString, 'shortlinkmanager_shortlink_tags')) {
-            if (str_starts_with($this->queryString, 'SELECT')) {
+        if (str_contains($this->queryString, $this->pivot)) {
+            // Yii schema queries mention the pivot in a predicate, not as a table source.
+            $table = preg_quote($this->pivot, '/');
+            if (preg_match('/^\s*(?:SELECT|WITH)\b/i', $this->queryString)
+                && preg_match('/\b(?:FROM|JOIN)\s+(?:[`"]?\w+[`"]?\.)?[`"]?' . $table . '\b/i', $this->queryString)) {
                 $this->counts->reads++;
             } elseif (preg_match('/^(INSERT|UPDATE|DELETE)/', $this->queryString)) {
                 $this->counts->writes++;

@@ -62,8 +62,8 @@ final class ClickTrackingTest extends TestCase
         $this->assertSame('https://example.com/some/page', $row['referrer']);
         if (array_key_exists('trafficType', $row)) {
             $this->assertSame('human', $row['trafficType']);
-            $this->assertSame('0', (string)$row['isSystemAgent']);
-            $this->assertSame('0', (string)$row['isRobot']);
+            $this->assertContains($row['isSystemAgent'] ?? null, [false, 0, '0']);
+            $this->assertContains($row['isRobot'] ?? null, [false, 0, '0']);
             $this->assertNull($row['botCategory']);
             $this->assertNull($row['botProducerName']);
         }
