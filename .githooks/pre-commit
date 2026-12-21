@@ -1,8 +1,47 @@
 #!/bin/bash
+# Read-only package checks; the workspace uses its supported DDEV PHP runtime.
 
-if ! command -v ddev >/dev/null 2>&1; then
-    echo 'ShortLink Manager pre-commit requires DDEV. Install DDEV and ensure it is on PATH, then run: ddev exec "cd plugins/shortlink-manager && composer ci"' >&2
+PACKAGE_ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" && cd -- "$PACKAGE_ROOT" || {
+    echo 'Unable to enter the ShortLink Manager package directory.' >&2
+    exit 1
+}
+WORKSPACE_ROOT="$(CDPATH= cd -- "$PACKAGE_ROOT/../.." && pwd -P)"
+
+if [ "$PACKAGE_ROOT" = "$WORKSPACE_ROOT/plugins/shortlink-manager" ] && [ -f "$WORKSPACE_ROOT/.ddev/config.yaml" ]; then
+    if ! command -v ddev >/dev/null 2>&1; then
+        echo 'ShortLink Manager pre-commit requires DDEV. Install DDEV and ensure it is on PATH, then run: ddev exec "cd plugins/shortlink-manager && composer ci"' >&2
+        exit 127
+    fi
+
+    exec ddev exec "cd plugins/shortlink-manager && composer ci"
+fi
+
+if ! command -v php >/dev/null 2>&1; then
+    echo 'Standalone ShortLink Manager pre-commit requires PHP on PATH.' >&2
+    exit 127
+fi
+if ! command -v composer >/dev/null 2>&1; then
+    echo 'Standalone ShortLink Manager pre-commit requires Composer on PATH.' >&2
     exit 127
 fi
 
-exec ddev exec "cd plugins/shortlink-manager && composer ci"
+composer check-platform-reqs --no-interaction
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "Standalone Composer platform validation failed (exit $status)." >&2
+    exit "$status"
+fi
+
+php scripts/check-quality-platform.php
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "The installed quality tools do not support the active PHP runtime (exit $status)." >&2
+    exit "$status"
+fi
+
+composer ci
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "ShortLink Manager pre-commit checks failed (exit $status)." >&2
+    exit "$status"
+fi

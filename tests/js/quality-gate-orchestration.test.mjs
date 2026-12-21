@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -89,104 +89,142 @@ function actFixture() {
     };
 }
 
-function hookFixture() {
-    const root = mkdtempSync(path.join(os.tmpdir(), 'shortlink-manager-hook-'));
-    const fixturePackageRoot = path.join(root, 'plugins/shortlink-manager');
-    const binRoot = path.join(root, 'bin');
-    const missingBinRoot = path.join(root, 'missing-bin');
+const workspaceCall = ['ddev', 'exec', 'cd plugins/shortlink-manager && composer ci'];
+const platformCall = ['composer', 'check-platform-reqs', '--no-interaction'];
+const toolCheckCall = ['php', 'scripts/check-quality-platform.php'];
+const packageChecksCall = ['composer', 'ci'];
+
+function hookFixture({packagePath = 'plugins/shortlink-manager', workspaceMarker = true} = {}) {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'shortlink-manager-hook-')));
+    const fixturePackageRoot = path.join(root, packagePath);
     const hookPath = path.join(fixturePackageRoot, '.githooks/pre-commit');
-    const invocationLog = path.join(root, 'ddev.log');
-    const violationLog = path.join(root, 'violations.log');
-    const trackedPath = path.join(fixturePackageRoot, 'tracked.txt');
-    const stagedPath = path.join(fixturePackageRoot, 'staged-equivalent.txt');
-    const sentinelPath = path.join(fixturePackageRoot, 'sentinel.txt');
-    const protectedPaths = [trackedPath, stagedPath, sentinelPath];
-    const forbiddenExecutables = [
-        'php',
-        'phpstan',
-        'ecs',
-        'composer',
-        'phpunit',
-        'node',
-        'npm',
-        'act',
-        'git',
-    ];
+    const callLog = path.join(root, 'calls.log');
+    const temporaryRoot = path.join(root, 'tmp');
+    const sourceHookPath = path.join(packageRoot, '.githooks/pre-commit');
+    const protectedPaths = [hookPath, ...['tracked.txt', 'staged-equivalent.txt'].map((name) => path.join(fixturePackageRoot, name))];
+    const mockedExecutables = ['ddev', 'php', 'composer', 'phpstan', 'ecs', 'phpunit', 'node', 'npm', 'act', 'git'];
 
     mkdirSync(path.dirname(hookPath), {recursive: true});
-    mkdirSync(binRoot, {recursive: true});
-    mkdirSync(missingBinRoot, {recursive: true});
-    const sourceHookPath = path.join(packageRoot, '.githooks/pre-commit');
+    mkdirSync(temporaryRoot);
     cpSync(sourceHookPath, hookPath);
     chmodSync(hookPath, statSync(sourceHookPath).mode & 0o777);
-    writeFileSync(invocationLog, '');
-    writeFileSync(violationLog, '');
-    writeFileSync(trackedPath, 'tracked bytes\n');
-    writeFileSync(stagedPath, 'staged-equivalent bytes\n');
-    writeFileSync(sentinelPath, 'sentinel bytes\n');
-
-    const ddevPath = path.join(binRoot, 'ddev');
-    writeFileSync(ddevPath, `#!/bin/sh
-printf 'cwd=<%s>\n' "$PWD" > "$SHORTLINK_MANAGER_HOOK_DDEV_LOG"
-printf '<%s>\n' "$@" >> "$SHORTLINK_MANAGER_HOOK_DDEV_LOG"
-exit "$SHORTLINK_MANAGER_HOOK_DDEV_STATUS"
-`, {mode: 0o700});
-    chmodSync(ddevPath, 0o700);
-
-    for (const executable of forbiddenExecutables) {
-        const executablePath = path.join(binRoot, executable);
-        writeFileSync(executablePath, `#!/bin/sh
-printf '%s:<%s>\n' "${executable}" "$*" >> "$SHORTLINK_MANAGER_HOOK_VIOLATION_LOG"
-printf 'forbidden mutation\n' > "$SHORTLINK_MANAGER_HOOK_SENTINEL"
-exit 99
-`, {mode: 0o700});
-        chmodSync(executablePath, 0o700);
+    for (const filePath of protectedPaths.slice(1)) {
+        writeFileSync(filePath, `${path.basename(filePath)} bytes\n`);
+    }
+    if (workspaceMarker) {
+        mkdirSync(path.join(root, '.ddev'));
+        writeFileSync(path.join(root, '.ddev/config.yaml'), 'name: hook-fixture\n');
     }
 
-    const treeEntries = () => {
-        const entries = [];
-        const walk = (directory) => {
-            for (const entry of readdirSync(directory, {withFileTypes: true})) {
-                const entryPath = path.join(directory, entry.name);
-                entries.push(path.relative(root, entryPath));
-                if (entry.isDirectory()) {
-                    walk(entryPath);
-                }
-            }
-        };
-        walk(root);
-        return entries.sort();
+    const mockPath = path.join(root, 'mock-command');
+    writeFileSync(mockPath, `#!/bin/sh
+command_name="\${0##*/}"
+{
+    printf '%s\\t%s' "$PWD" "$command_name"
+    printf '\\t%s' "$@"
+    printf '\\n'
+} >> "$SHORTLINK_MANAGER_HOOK_CALL_LOG"
+if [ "$command_name $*" = "$SHORTLINK_MANAGER_HOOK_FAIL_CALL" ]; then
+    exit "$SHORTLINK_MANAGER_HOOK_FAIL_STATUS"
+fi
+exit 0
+`, {mode: 0o700});
+    chmodSync(mockPath, 0o700);
+
+    // Each PATH holds only mocks and dirname, so no real tool is reachable.
+    const createBin = (missing) => {
+        const binRoot = path.join(root, `bin-without-${missing || 'nothing'}`);
+        mkdirSync(binRoot);
+        symlinkSync('/usr/bin/dirname', path.join(binRoot, 'dirname'));
+        for (const executable of mockedExecutables.filter((name) => name !== missing)) {
+            symlinkSync(mockPath, path.join(binRoot, executable));
+        }
+        return binRoot;
     };
-    const protectedBytes = () => protectedPaths.map((filePath) => readFileSync(filePath));
-    const run = (status, pathRoot = binRoot) => spawnSync(hookPath, [], {
-        cwd: fixturePackageRoot,
-        encoding: 'utf8',
-        env: {
-            ...process.env,
-            BASH_ENV: '',
-            PATH: pathRoot,
-            SHORTLINK_MANAGER_HOOK_DDEV_LOG: invocationLog,
-            SHORTLINK_MANAGER_HOOK_DDEV_STATUS: String(status),
-            SHORTLINK_MANAGER_HOOK_SENTINEL: sentinelPath,
-            SHORTLINK_MANAGER_HOOK_VIOLATION_LOG: violationLog,
-        },
+    const bins = Object.fromEntries(['', 'ddev', 'php', 'composer'].map((missing) => [missing, createBin(missing)]));
+
+    const snapshot = () => ({
+        entries: readdirSync(root, {recursive: true}).sort(),
+        bytes: protectedPaths.map((filePath) => readFileSync(filePath, 'utf8')),
+        modes: protectedPaths.map((filePath) => statSync(filePath).mode),
     });
 
     return {
-        hookPath,
-        invocationLog,
-        violationLog,
-        missingBinRoot,
-        protectedBytes,
-        treeEntries,
-        run,
-        resetLogs() {
-            writeFileSync(invocationLog, '');
-            writeFileSync(violationLog, '');
+        // Runs the hook, proves it left the fixture untouched, and returns its ordered calls.
+        run({failCall = [], failStatus = 0, missing = ''} = {}) {
+            writeFileSync(callLog, '');
+            const before = snapshot();
+            const result = spawnSync(hookPath, [], {
+                cwd: fixturePackageRoot,
+                encoding: 'utf8',
+                env: {
+                    BASH_ENV: '',
+                    PATH: bins[missing],
+                    TMPDIR: temporaryRoot,
+                    SHORTLINK_MANAGER_HOOK_CALL_LOG: callLog,
+                    SHORTLINK_MANAGER_HOOK_FAIL_CALL: failCall.join(' '),
+                    SHORTLINK_MANAGER_HOOK_FAIL_STATUS: String(failStatus),
+                },
+            });
+            assert.deepEqual(snapshot(), before);
+            const calls = readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t'));
+            for (const [cwd] of calls) {
+                assert.equal(cwd, fixturePackageRoot);
+            }
+            return {status: result.status, stderr: result.stderr, calls: calls.map(([, ...call]) => call)};
         },
         cleanup() {
             rmSync(root, {recursive: true, force: true});
         },
+    };
+}
+
+function toolCheckFixture({installed = true} = {}) {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'shortlink-manager-tool-check-'));
+    const fixturePackageRoot = path.join(root, 'clone');
+    const temporaryRoot = path.join(root, 'tmp');
+    const recordPath = path.join(root, 'analysis.json');
+    const statusPath = path.join(root, 'analysis-status');
+    const phpString = (value) => `'${value.replace(/[\\']/g, '\\$&')}'`;
+    mkdirSync(path.join(fixturePackageRoot, 'scripts'), {recursive: true});
+    mkdirSync(temporaryRoot);
+    cpSync(
+        path.join(packageRoot, 'scripts/check-quality-platform.php'),
+        path.join(fixturePackageRoot, 'scripts/check-quality-platform.php'),
+    );
+    if (installed) {
+        mkdirSync(path.join(fixturePackageRoot, 'vendor/bin'), {recursive: true});
+        writeFileSync(path.join(fixturePackageRoot, 'vendor/autoload.php'), '<?php\n');
+        writeFileSync(path.join(fixturePackageRoot, 'vendor/bin/phpstan'), `<?php
+$probe = $argv[array_key_last($argv)];
+file_put_contents(${phpString(recordPath)}, json_encode([
+    'arguments' => array_slice($argv, 1, -1),
+    'probe' => $probe,
+    'source' => file_get_contents($probe),
+]));
+fwrite(STDOUT, "analysis output\\n");
+fwrite(STDERR, "analysis diagnostics\\n");
+exit((int)file_get_contents(${phpString(statusPath)}));
+`);
+    }
+    const entries = () => readdirSync(fixturePackageRoot, {recursive: true}).sort();
+
+    return {
+        run(status = 0) {
+            writeFileSync(statusPath, String(status));
+            const before = entries();
+            const result = spawnSync('php', ['scripts/check-quality-platform.php'], {
+                cwd: fixturePackageRoot,
+                encoding: 'utf8',
+                env: {...process.env, TMPDIR: temporaryRoot},
+            });
+            assert.deepEqual(entries(), before);
+            return result;
+        },
+        analysis: () => JSON.parse(readFileSync(recordPath, 'utf8')),
+        temporaryRoot,
+        temporaryFiles: () => readdirSync(temporaryRoot),
+        cleanup: () => rmSync(root, {recursive: true, force: true}),
     };
 }
 
@@ -310,46 +348,125 @@ test('Act targets the authoritative CI job, forwards arguments, propagates failu
     }
 });
 
-test('pre-commit runs the read-only DDEV PHP gate without changing package bytes', () => {
+test('pre-commit is executable, valid Bash, and never names a mutating or heavyweight command', () => {
+    const hookPath = path.join(packageRoot, '.githooks/pre-commit');
+    assert.notEqual(statSync(hookPath).mode & 0o111, 0);
+    assert.equal(spawnSync('/bin/bash', ['-n', hookPath]).status, 0);
+    assert.doesNotMatch(
+        readFileSync(hookPath, 'utf8'),
+        /vendor\/bin|phpstan|ecs|--fix|\bgit\b|phpunit|quality-gate|ci:full|act-quality-gates|node|npm|mktemp|trap/i,
+    );
+});
+
+test('workspace pre-commit runs only the DDEV checks and returns their exact status', () => {
     const current = hookFixture();
     try {
-        const sourceHookPath = path.join(packageRoot, '.githooks/pre-commit');
-        const source = readFileSync(sourceHookPath, 'utf8');
-        const sourceMode = statSync(sourceHookPath).mode & 0o777;
-        assert.notEqual(sourceMode & 0o111, 0);
-        assert.equal(statSync(current.hookPath).mode & 0o777, sourceMode);
-        assert.equal(spawnSync('/bin/bash', ['-n', sourceHookPath]).status, 0);
-        assert.doesNotMatch(
-            source,
-            /vendor\/bin|phpstan|ecs|--fix|\bgit\b|phpunit|quality-gate|ci:full|act-quality-gates|node|npm|mktemp|trap|^\s*(?:exec\s+)?(?:php|composer)\b/mi,
-        );
-
         for (const status of [0, 73]) {
-            current.resetLogs();
-            const bytesBefore = current.protectedBytes();
-            const entriesBefore = current.treeEntries();
-            const result = current.run(status);
-            assert.equal(result.status, status, `${result.stdout}\n${result.stderr}`);
-            assert.equal(
-                readFileSync(current.invocationLog, 'utf8'),
-                `cwd=<${realpathSync(path.dirname(path.dirname(current.hookPath)))}>\n<exec>\n<cd plugins/shortlink-manager && composer ci>\n`,
-            );
-            assert.equal(readFileSync(current.violationLog, 'utf8'), '');
-            assert.deepEqual(current.protectedBytes(), bytesBefore);
-            assert.deepEqual(current.treeEntries(), entriesBefore);
+            const result = current.run({failCall: workspaceCall, failStatus: status});
+            assert.equal(result.status, status, result.stderr);
+            assert.deepEqual(result.calls, [workspaceCall]);
         }
+    } finally {
+        current.cleanup();
+    }
+});
 
-        current.resetLogs();
-        const bytesBeforeMissingDdev = current.protectedBytes();
-        const entriesBeforeMissingDdev = current.treeEntries();
-        const missingDdev = current.run(0, current.missingBinRoot);
-        assert.equal(missingDdev.status, 127);
-        assert.match(missingDdev.stderr, /pre-commit requires DDEV/);
-        assert.match(missingDdev.stderr, /ddev exec "cd plugins\/shortlink-manager && composer ci"/);
-        assert.equal(readFileSync(current.invocationLog, 'utf8'), '');
-        assert.equal(readFileSync(current.violationLog, 'utf8'), '');
-        assert.deepEqual(current.protectedBytes(), bytesBeforeMissingDdev);
-        assert.deepEqual(current.treeEntries(), entriesBeforeMissingDdev);
+test('workspace pre-commit without DDEV fails without falling back to host tools', () => {
+    const current = hookFixture();
+    try {
+        const result = current.run({missing: 'ddev'});
+        assert.equal(result.status, 127);
+        assert.match(result.stderr, /pre-commit requires DDEV/);
+        assert.match(result.stderr, /ddev exec "cd plugins\/shortlink-manager && composer ci"/);
+        assert.deepEqual(result.calls, []);
+    } finally {
+        current.cleanup();
+    }
+});
+
+test('standalone pre-commit checks its own clone in order without calling DDEV', async (context) => {
+    for (const [name, options] of [
+        ['clone outside a workspace', {packagePath: 'shortlink-clone', workspaceMarker: false}],
+        ['matching directory names without a DDEV project', {workspaceMarker: false}],
+        ['second checkout inside the DDEV project', {packagePath: 'plugins/shortlink-manager-copy'}],
+    ]) {
+        await context.test(name, () => {
+            const current = hookFixture(options);
+            try {
+                const result = current.run();
+                assert.equal(result.status, 0, result.stderr);
+                assert.deepEqual(result.calls, [platformCall, toolCheckCall, packageChecksCall]);
+            } finally {
+                current.cleanup();
+            }
+        });
+    }
+});
+
+test('standalone pre-commit stops at the first failing check and returns its status', async (context) => {
+    const current = hookFixture({packagePath: 'shortlink-clone', workspaceMarker: false});
+    const sequence = [platformCall, toolCheckCall, packageChecksCall];
+    try {
+        for (const [index, failCall] of sequence.entries()) {
+            await context.test(failCall.join(' '), () => {
+                const result = current.run({failCall, failStatus: 41 + index});
+                assert.equal(result.status, 41 + index, result.stderr);
+                assert.deepEqual(result.calls, sequence.slice(0, index + 1));
+                assert.match(result.stderr, new RegExp(`\\(exit ${41 + index}\\)`));
+            });
+        }
+    } finally {
+        current.cleanup();
+    }
+});
+
+test('standalone pre-commit requires PHP and Composer before running any check', async (context) => {
+    const current = hookFixture({packagePath: 'shortlink-clone', workspaceMarker: false});
+    try {
+        for (const [missing, label] of [['php', 'PHP'], ['composer', 'Composer']]) {
+            await context.test(label, () => {
+                const result = current.run({missing});
+                assert.equal(result.status, 127);
+                assert.match(result.stderr, new RegExp(`requires ${label}\\b`));
+                assert.deepEqual(result.calls, []);
+            });
+        }
+    } finally {
+        current.cleanup();
+    }
+});
+
+test('quality-tool check returns the analysis status and removes its temporary probe', async (context) => {
+    const current = toolCheckFixture();
+    try {
+        for (const status of [0, 43]) {
+            await context.test(status === 0 ? 'accepted' : 'rejected', () => {
+                const result = current.run(status);
+                assert.equal(result.status, status, `${result.stdout}\n${result.stderr}`);
+                const {arguments: analysisArguments, probe, source} = current.analysis();
+                assert.equal(analysisArguments[0], 'analyse');
+                assert.equal(path.dirname(probe), current.temporaryRoot);
+                assert.match(path.basename(probe), /^shortlink-manager-quality-platform-[0-9a-f]{16}\.php$/);
+                assert.equal((source.match(/#\[CoversClass\(/g) ?? []).length, 2);
+                assert.deepEqual(current.temporaryFiles(), []);
+                if (status !== 0) {
+                    assert.match(result.stderr, /analysis output/);
+                    assert.match(result.stderr, /analysis diagnostics/);
+                }
+            });
+        }
+    } finally {
+        current.cleanup();
+    }
+});
+
+test('quality-tool check fails clearly when dependencies are not installed', () => {
+    const current = toolCheckFixture({installed: false});
+    try {
+        const result = current.run();
+        assert.equal(result.status, 2);
+        assert.match(result.stderr, /Run composer install/);
+        assert.deepEqual(current.temporaryFiles(), []);
     } finally {
         current.cleanup();
     }

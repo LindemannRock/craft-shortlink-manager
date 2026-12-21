@@ -324,7 +324,7 @@ final class LocalizedDestinationTest extends TestCase
     {
         $commerce = Craft::$app->plugins->getPlugin('commerce');
         $pluginClass = 'craft\\commerce\\Plugin';
-        if (!$commerce instanceof $pluginClass) {
+        if (!class_exists($pluginClass) || !$commerce instanceof $pluginClass) {
             self::markTestSkipped('Commerce is not installed in this project.');
         }
 
@@ -332,6 +332,18 @@ final class LocalizedDestinationTest extends TestCase
         $variantClass = 'craft\\commerce\\elements\\Variant';
         $typeClass = 'craft\\commerce\\models\\ProductType';
         $siteClass = 'craft\\commerce\\models\\ProductTypeSite';
+        if (!class_exists($productClass)) {
+            self::fail("Commerce is enabled but {$productClass} is missing.");
+        }
+        if (!class_exists($variantClass)) {
+            self::fail("Commerce is enabled but {$variantClass} is missing.");
+        }
+        if (!class_exists($typeClass)) {
+            self::fail("Commerce is enabled but {$typeClass} is missing.");
+        }
+        if (!class_exists($siteClass)) {
+            self::fail("Commerce is enabled but {$siteClass} is missing.");
+        }
         $name = 'shirts' . bin2hex(random_bytes(5));
         $type = new $typeClass([
             'name' => $name, 'handle' => $name, 'hasProductTitleField' => true,
@@ -370,7 +382,7 @@ final class LocalizedDestinationTest extends TestCase
             $target = $product;
             if ($kind === 'variant') {
                 $target = $variantClass::find()->siteId(6)->sku($name . '-Blue')->one();
-                self::assertInstanceOf($variantClass, $target);
+                self::assertTrue($target instanceof $variantClass, "Expected the Blue variant to load as {$variantClass}.");
                 self::assertFalse($target->isDefault);
                 self::assertSame($product->getUrl() . '?variant=' . $target->id, $target->getUrl());
             }
