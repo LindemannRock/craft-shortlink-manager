@@ -109,6 +109,8 @@ Two taxonomy actions have an extra requirement: the **Set Folder** and **Add Tag
 
 On multi-site installs, ShortLink Manager's own permissions are not the whole story. Editing, deleting, or duplicating a short link also requires Craft's **native site permission** (`editSite:<site-uid>` — the "Edit site" checkbox under the site's name in the user group's permissions) for the site the link belongs to. A user with `editLinks` but no edit access to the link's site cannot modify that link.
 
+If you can edit only the French site, you can create and edit short links there with the corresponding ShortLink Manager permissions. You don’t need access to the primary site. Both **Save** and **Save and continue editing** check your access to the site shown in the editor when you submit the form.
+
 The same site scoping applies across the plugin:
 
 - **New ShortLink** checks `createLinks` and site access when you save. The selected site uses your **Enabled** choice. Other sites you can edit keep Craft’s enabled default. Copies on sites you can’t edit start disabled, even if you had access when you opened the form.

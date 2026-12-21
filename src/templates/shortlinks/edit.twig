@@ -211,9 +211,7 @@
         <input type="hidden" name="originalSiteId" value="{{ shortLink.siteId }}">
         <input type="hidden" name="originalEnabled" value="{{ (originalEnabled ?? effectiveEnabled) ? '1' : '0' }}">
     {% endif %}
-    {% if craft.app.sites.getTotalEditableSites() > 1 %}
-        <input type="hidden" name="siteId" value="{{ shortLink.siteId }}">
-    {% endif %}
+    {{ hiddenInput('siteId', shortLink.siteId) }}
 
     <div id="fields">
         {% include "shortlink-manager/shortlinks/_partials/fields" %}

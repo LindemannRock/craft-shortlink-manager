@@ -2,6 +2,12 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why can I open a short link on a secondary site but get a 403 when I save?
+
+Older versions could check the wrong site when you had access to just one secondary site. Update ShortLink Manager, reopen the form on the intended site and try again. You don’t need to grant access to the primary site.
+
+If saving still fails, ask an administrator to check your [site and ShortLink Manager permissions](../developers/permissions.md#multisite-the-native-editsite-permission). Creating a link and editing an existing one require separate permissions. If you lost access while the form was open, saving will fail until your access is restored.
+
 ## Why are some labels still in English after I select Bokmål?
 
 Check that your account **Language** is Norwegian Bokmål. Changing the formatting locale alone leaves the interface language unchanged. If you use custom translations, check the [Bokmål override path](translations.md) for this plugin. Shared controls use `translations/nb/lindemannrock-base.php`.
