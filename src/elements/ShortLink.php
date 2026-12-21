@@ -320,7 +320,9 @@ class ShortLink extends Element
         return array_map(function($siteId) {
             return [
                 'siteId' => $siteId,
-                'propagateAll' => false, // Don't auto-propagate changes to other sites
+                'propagateAll' => false,
+                // Resaves skip localized content writes. A new manual site has no destination yet.
+                'enabledByDefault' => !($this->resaving && $this->shortLinkType === 'manual'),
             ];
         }, Craft::$app->getSites()->getAllSiteIds());
     }

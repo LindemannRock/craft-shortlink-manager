@@ -426,6 +426,86 @@ final class ShortLinkEnablementTest extends TestCase
         return $action;
     }
 
+    #[TestWith([true, false])]
+    #[TestWith([false, false])]
+    #[TestWith([true, true])]
+    #[TestWith([false, true])]
+    public function testMaintenanceExpansionRequiresLocalPublication(bool $enabled, bool $queued): void
+    {
+        self::assertSame(constant('CRAFT_BASE_PATH'), $_SERVER['SHORTLINK_MANAGER_TEST_PROJECT_ROOT'] ?? null);
+        self::assertMatchesRegularExpression('~/shortlink-manager-fixture-[a-f0-9]{16}$~', constant('CRAFT_BASE_PATH'));
+        $app = Craft::$app;
+        $sites = $app->sites->getAllSiteIds();
+        $link = $this->createLink('service', [
+            'siteId' => $sites[0],
+            'url' => 'https://example.org/original',
+            'enabled' => $enabled,
+        ]);
+        if (isset($sites[1])) {
+            $other = $this->assertStoredState($link->id, $sites[1], $enabled, true);
+            $other->destinationUrl = 'https://example.org/local';
+            $other->setEnabledForSite(false);
+            self::assertTrue($this->shortLinks->saveShortLink($other));
+        }
+
+        $site = new \craft\models\Site([
+            'name' => 'Maintenance expansion',
+            'handle' => 'maintenanceExpansion',
+            'language' => 'sv',
+            'baseUrl' => 'https://sv.example.org/',
+            'groupId' => $app->sites->getPrimarySite()->groupId,
+        ]);
+        self::assertTrue($app->sites->saveSite($site));
+        try {
+            self::assertTrue($app->getIsMultiSite(true));
+            self::assertTrue($app->getIsMultiSite(true, true));
+            self::assertFalse(ShortLink::find()->id($link->id)->siteId($site->id)->status(null)->exists());
+            $content = (new \craft\db\Query())->from('{{%shortlinkmanager_content}}')
+                ->where(['shortLinkId' => $link->id, 'siteId' => $site->id]);
+            $origin = ShortLink::find()->id($link->id)->siteId($sites[0])->status(null);
+            if ($queued) {
+                $queue = $app->getQueue();
+                self::assertInstanceOf(\craft\queue\Queue::class, $queue);
+                $job = $queue->push(new \craft\queue\jobs\ResaveElements([
+                    'elementType' => ShortLink::class,
+                    'criteria' => ['id' => $link->id, 'siteId' => $sites[0], 'status' => null],
+                ]));
+                self::assertNotNull($job);
+                try {
+                    self::assertTrue($queue->executeJob($job));
+                    self::assertTrue($queue->isDone($job));
+                } finally {
+                    $queue->release($job);
+                }
+            } else {
+                $app->elements->resaveElements(clone $origin);
+            }
+            self::assertFalse($content->exists());
+            $this->assertStoredState($link->id, $site->id, $enabled, false);
+            $app->elements->resaveElements(clone $origin);
+            self::assertFalse($content->exists());
+            $this->assertStoredState($link->id, $site->id, $enabled, false);
+            $original = $this->assertStoredState($link->id, $sites[0], $enabled, true);
+            self::assertSame('https://example.org/original', $original->destinationUrl);
+            $this->submitEditor($original, $enabled, $enabled);
+            $new = $this->assertStoredState($link->id, $site->id, $enabled, false);
+            self::assertEmpty($new->destinationUrl);
+            $this->submitEditor($new, false, true);
+            $app->elements->resaveElements(clone $origin);
+            $published = $this->assertStoredState($link->id, $site->id, true, true);
+            self::assertSame('https://example.org/edited', $published->destinationUrl);
+            $this->assertStoredState($link->id, $sites[0], true, $enabled);
+            if (isset($sites[1])) {
+                $other = $this->assertStoredState($link->id, $sites[1], true, false);
+                self::assertSame('https://example.org/local', $other->destinationUrl);
+            }
+        } finally {
+            self::assertTrue($app->sites->deleteSite($site));
+            $app->getIsMultiSite(true);
+            $app->getIsMultiSite(true, true);
+        }
+    }
+
     public function testRegisteredStatusChangesAfterSiteExpansion(): void
     {
         $sites = Craft::$app->sites;

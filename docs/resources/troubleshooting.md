@@ -26,6 +26,12 @@ Select the affected site in the index and check the status beside the code. If t
 
 Changing permissions later leaves existing switches in place. Review older links separately.
 
+## Why does a manual short link work on the original site but send visitors to the fallback on a new site?
+
+Select the new site in **ShortLink Manager** and open the link. If Craft created the copy during a maintenance resave, the destination can be blank. New copies created this way start disabled. Older copies may still show **Enabled** even with a blank destination. Updating the plugin leaves those copies unchanged.
+
+Enter the URL or select the destination for this site, turn on **Enabled** and save. Reopen the link to check the destination and [publication dates](../feature-tour/shortlinks.md#link-statuses), then test the short URL on the new site.
+
 ## Why did my short link resume on only one site?
 
 If the link was paused globally, using **Set status → Enable** in the index or turning **Enabled** on in the editor switches off the saved preferences on all other sites. This prevents a campaign from going live elsewhere by accident. A later global enable won’t restore those preferences.
