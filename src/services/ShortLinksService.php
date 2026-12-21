@@ -539,7 +539,16 @@ class ShortLinksService extends Component
             $oldUrl = $shortLink->destinationUrl;
             $shortLink->destinationUrl = $elementUrl;
 
-            if ($element->propagating && $shortLink->shortLinkType === 'auto') {
+            // Maintenance can create a site variant without content. getByElement()
+            // still identifies the automatic owner through another site's row.
+            $automatic = $shortLink->shortLinkType === 'auto';
+            $bindOwner = $automatic && $shortLink->elementId === null && $shortLink->elementType === null;
+            if ($bindOwner) {
+                $shortLink->elementId = $element->id;
+                $shortLink->elementType = $element::class;
+            }
+
+            if ($automatic && ($element->propagating || $bindOwner)) {
                 // The owner variant just became available. Validate and save it in
                 // the enclosing transaction without propagating back to every site.
                 $oldSlug = $shortLink->slug;

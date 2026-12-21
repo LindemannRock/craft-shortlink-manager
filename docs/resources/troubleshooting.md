@@ -38,6 +38,14 @@ Select the affected site in the index and check the status beside the code. If t
 
 Changing permissions later leaves existing switches in place. Review older links separately.
 
+## Why does preview reject an automatic link that redirects correctly?
+
+Check the row for the affected site in your [CSV export](../feature-tour/import-export.md#exporting-short-links). Older versions could save the destination on a newly added site and leave `elementId` and `elementType` empty. The redirect can use the URL alone. Import needs the linked element’s ID.
+
+First check that the section supports the new site and the entry has a URL there. If it doesn’t, finish setting up the translation and let Craft process the queue. An enabled short link can still lead to the fallback while the entry is unavailable.
+
+Updating the plugin leaves existing rows unchanged. For an affected link, open the short link on the original site, confirm the linked entry and save. Export again and check both element columns and each site’s destination before copying the link under a new code.
+
 ## Why does a manual short link work on the original site but send visitors to the fallback on a new site?
 
 Select the new site in **ShortLink Manager** and open the link. If Craft created the copy during a maintenance resave, the destination can be blank. New copies created this way start disabled. Older copies may still show **Enabled** even with a blank destination. Updating the plugin leaves those copies unchanged.

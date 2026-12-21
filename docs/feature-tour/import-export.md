@@ -26,10 +26,10 @@ Click **Export CSV** to download your short links. The export covers every site 
 | Column | Description |
 |--------|-------------|
 | `code` | The short link's unique code/slug |
-| `shortLinkType` | `manual` or `auto` (field-managed) |
+| `shortLinkType` | `manual` or `auto` (follows a Craft element, including links created by CSV) |
 | `linkType` | `code` or `vanity` |
 | `destinationUrl` | The URL the short link redirects to |
-| `elementId` | Linked Craft element ID (field-managed links only) |
+| `elementId` | Linked Craft element ID, required for `auto` rows |
 | `elementType` | Linked element class. Import accepts full element class names and aliases such as `entry`, `asset`, `category`, `product`, and `variant`; Commerce aliases are only useful when Craft Commerce is installed. Use `destinationUrl` for user profile or tag archive URLs. |
 | `httpCode` | HTTP redirect status (e.g., `301`, `302`) |
 | `enabled` | `1` when the link is enabled both globally and on this site, otherwise `0` |
@@ -51,6 +51,10 @@ Click **Export CSV** to download your short links. The export covers every site 
 | `dateExpired` | Expiry date (empty if not set) |
 
 If you disable a link globally, every exported row for that link shows `0`, even on sites where the local switch is on. If you disable it only on one site, the other sites keep their own settings. The CSV has one switch per row, so a copy preserves which sites are enabled but cannot tell you which switch turned a site off.
+
+**Copying an automatic link to another code?** Keep `elementId` and `elementType` in the mapping along with `shortLinkType`, the site and `enabled`. For example, an English entry and its German translation share the same ID and element type. Each row has its own destination URL. Give both rows the same unused code. Import skips existing codes.
+
+After you add a site, wait for Craft to finish propagating the entry and check that it has a URL there. When ShortLink Manager picks up the new destination, it saves the entry’s ID and type with it. If a row still has [empty element columns](../resources/troubleshooting.md#why-does-preview-reject-an-automatic-link-that-redirects-correctly), check it before importing.
 
 **Check the dates separately.** A scheduled or expired link with both switches on still exports `1`. Use `postDate` and `dateExpired` to check when it can redirect.
 

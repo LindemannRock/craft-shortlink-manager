@@ -44,6 +44,142 @@ use yii\base\Event;
  */
 final class LocalizedDestinationTest extends TestCase
 {
+    #[TestWith([ShortLink::STATUS_ENABLED, false])]
+    #[TestWith([ShortLink::STATUS_DISABLED, true])]
+    #[TestWith([ShortLink::STATUS_EXPIRED, false])]
+    #[TestWith([ShortLink::STATUS_PENDING, true])]
+    public function testAutomaticOwnerAfterSiteExpansion(string $status, bool $queued): void
+    {
+        self::assertSame(constant('CRAFT_BASE_PATH'), $_SERVER['SHORTLINK_MANAGER_TEST_PROJECT_ROOT'] ?? null);
+        self::assertMatchesRegularExpression('~/shortlink-manager-fixture-[a-f0-9]{16}$~', constant('CRAFT_BASE_PATH'));
+        $this->withChannel(function(Entry $entry) use ($status, $queued): void {
+            $enabled = $status !== ShortLink::STATUS_DISABLED;
+            $app = Craft::$app;
+            $owner = $this->newOwner($entry, $app->sites->getPrimarySite()->id);
+            $this->saveOwner($owner);
+            $link = $this->shortLinks->createShortLink([
+                'element' => $owner,
+                'shortLinkType' => 'auto',
+                'enabled' => $enabled,
+            ]);
+            self::assertInstanceOf(ShortLink::class, $link);
+            $this->trackShortLinkForCleanup($link);
+            if ($status === ShortLink::STATUS_PENDING || $status === ShortLink::STATUS_EXPIRED) {
+                $link->postDate = new \DateTime($status === ShortLink::STATUS_PENDING ? '+1 day' : '-2 days');
+                $link->dateExpired = $status === ShortLink::STATUS_EXPIRED ? new \DateTime('-1 day') : null;
+                self::assertTrue($this->shortLinks->saveShortLink($link));
+            }
+            $siblingId = $app->sites->getAllSiteIds()[1];
+            $sibling = static fn() => ShortLink::find()->id($link->id)->siteId($siblingId)->status(null)->one();
+            $disabled = $sibling();
+            $disabled->setEnabledForSite(false);
+            self::assertTrue($this->shortLinks->saveShortLink($disabled));
+
+            $site = new \craft\models\Site([
+                'name' => 'New translation',
+                'handle' => 'newTranslation',
+                'language' => 'sv',
+                'baseUrl' => 'https://sv.example.org/',
+                'groupId' => $app->sites->getPrimarySite()->groupId,
+            ]);
+            self::assertTrue($app->sites->saveSite($site));
+            try {
+                $app->getIsMultiSite(true);
+                $app->getIsMultiSite(true, true);
+                $criteria = ['id' => $link->id, 'siteId' => $owner->siteId, 'status' => null];
+                if ($queued) {
+                    $queue = $app->getQueue();
+                    self::assertInstanceOf(\craft\queue\Queue::class, $queue);
+                    $job = $queue->push(new \craft\queue\jobs\ResaveElements([
+                        'elementType' => ShortLink::class,
+                        'criteria' => $criteria,
+                    ]));
+                    self::assertNotNull($job);
+                    try {
+                        self::assertTrue($queue->executeJob($job));
+                        self::assertTrue($queue->isDone($job));
+                    } finally {
+                        $queue->release($job);
+                    }
+                } else {
+                    $app->elements->resaveElements(ShortLink::find()->id($link->id)->siteId($owner->siteId)->status(null));
+                }
+                $local = static fn() => ShortLink::find()->id($link->id)->siteId($site->id)->status(null)->one();
+                $content = (new Query())->from('{{%shortlinkmanager_content}}')
+                    ->where(['shortLinkId' => $link->id, 'siteId' => $site->id]);
+                self::assertFalse(Entry::find()->id($owner->id)->siteId($site->id)->status(null)->exists());
+                self::assertFalse($content->exists());
+                self::assertTrue($local()->getEnabledForSite());
+                self::assertNull($local()->destinationUrl);
+
+                $section = $owner->getSection();
+                $section->setSiteSettings([...array_values($section->getSiteSettings()), new Section_SiteSettings([
+                    'siteId' => $site->id,
+                    'hasUrls' => true,
+                    'enabledByDefault' => true,
+                    'uriFormat' => 'stories/{slug}',
+                    'template' => 'article',
+                ])]);
+                self::assertTrue($app->entries->saveSection($section));
+                $origin = static fn() => Entry::find()->id($owner->id)->siteId($owner->siteId)->one();
+                if ($queued) {
+                    // A failed local validation leaves the owner available for a direct retry.
+                    $reject = static function($event) use ($site): void {
+                        if ($event->sender->siteId === $site->id) {
+                            $event->sender->addError('destinationUrl', 'Rejected by validator');
+                        }
+                    };
+                    Event::on(ShortLink::class, ShortLink::EVENT_AFTER_VALIDATE, $reject);
+                    try {
+                        $this->saveOwner($origin());
+                    } finally {
+                        Event::off(ShortLink::class, ShortLink::EVENT_AFTER_VALIDATE, $reject);
+                    }
+                    self::assertFalse($content->exists());
+                    $this->saveOwner(Entry::find()->id($owner->id)->siteId($site->id)->one(), false);
+                } else {
+                    $transaction = $app->db->beginTransaction();
+                    try {
+                        $this->saveOwner($origin());
+                        self::assertTrue($content->exists());
+                    } finally {
+                        $transaction->rollBack();
+                    }
+                    self::assertFalse($content->exists());
+                    $this->saveOwner($origin());
+                }
+                $translation = Entry::find()->id($owner->id)->siteId($site->id)->one();
+                self::assertInstanceOf(Entry::class, $translation);
+                foreach ([null, 'translated', 'translated'] as $slug) {
+                    if ($slug !== null) {
+                        $translation->slug = $slug;
+                        $this->saveOwner($translation);
+                    }
+                    $fresh = $local();
+                    self::assertSame($translation->getUrl(), $fresh->destinationUrl);
+                    self::assertSame($owner->id, $fresh->elementId);
+                    self::assertSame(Entry::class, $fresh->elementType);
+                    self::assertSame($enabled, $fresh->enabled);
+                    self::assertSame($status, $fresh->getStatus());
+                    self::assertTrue(ShortLink::find()->id($link->id)->siteId($site->id)->status($status)->exists());
+                    self::assertTrue($fresh->getEnabledForSite());
+                    $existing = $sibling();
+                    self::assertFalse($existing->getEnabledForSite());
+                    self::assertSame($owner->id, $existing->elementId);
+                    self::assertSame($disabled->destinationUrl, $existing->destinationUrl);
+                    $row = $content->one();
+                    self::assertSame($owner->id, (int)$row['elementId']);
+                    self::assertSame(Entry::class, $row['elementType']);
+                    self::assertSame($translation->getUrl(), $row['destinationUrl']);
+                }
+            } finally {
+                self::assertTrue($app->sites->deleteSite($site));
+                $app->getIsMultiSite(true);
+                $app->getIsMultiSite(true, true);
+            }
+        }, attachField: false);
+    }
+
     public function testDisabledAutomaticLinkUsesLocalizedEntryUrls(): void
     {
         $this->withChannel(function(Entry $entry): void {
@@ -630,7 +766,7 @@ final class LocalizedDestinationTest extends TestCase
         return $rows;
     }
 
-    private function withChannel(callable $test, int $size = 8, bool $vanity = true, bool $sharedSlug = false, ?int $urlLessSite = null): void
+    private function withChannel(callable $test, int $size = 8, bool $vanity = true, bool $sharedSlug = false, ?int $urlLessSite = null, bool $attachField = true): void
     {
         $name = 'localized' . bin2hex(random_bytes(5));
         $field = new ShortLinkField(['name' => $name, 'handle' => $name, 'linkType' => $vanity ? 'vanity' : 'code']);
@@ -640,11 +776,13 @@ final class LocalizedDestinationTest extends TestCase
         }
         $section = new Section(['name' => $name, 'handle' => $name, 'type' => Section::TYPE_CHANNEL, 'propagationMethod' => PropagationMethod::All]);
         try {
-            self::assertTrue(Craft::$app->fields->saveField($field));
+            if ($attachField) {
+                self::assertTrue(Craft::$app->fields->saveField($field));
+            }
             $layout = new FieldLayout(['type' => Entry::class]);
             $tab = new FieldLayoutTab(['name' => 'Content']);
             $tab->setLayout($layout);
-            $tab->setElements([new EntryTitleField(), new CustomField($field)]);
+            $tab->setElements($attachField ? [new EntryTitleField(), new CustomField($field)] : [new EntryTitleField()]);
             $layout->setTabs([$tab]);
             $type->setFieldLayout($layout);
             self::assertTrue(Craft::$app->entries->saveEntryType($type));
