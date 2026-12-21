@@ -60,7 +60,7 @@ You can change the link type later by editing the short link. Switching an exist
 | **Pending** | Post date is in the future — not yet active |
 | **Expired** | Expiry date has passed — shows expired template or `expiredRedirectUrl` |
 
-To pause a campaign, turn off **Enabled** in the editor and save. For several links, select them in the index and choose **Set status → Disable**. On a multisite installation, check the selected site first. Other sites keep their own switches.
+To pause a campaign, turn off **Enabled** in the editor and save. For several links, select them in the index and choose **Set status → Disable**. On a multisite installation, check the selected site first. Other sites keep their own switches. If an integration pauses a link globally while you’re disabling it on one site, the global pause stays in effect.
 
 To resume several links, select the site and the links in the index, then choose **Set status → Enable**. For a single link, you can also turn **Enabled** on in the editor and save. Sites that are already live stay live. The original dates still apply, so a link with a future post date returns to **Pending**.
 

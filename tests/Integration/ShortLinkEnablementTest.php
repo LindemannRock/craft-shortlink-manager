@@ -448,6 +448,79 @@ final class ShortLinkEnablementTest extends TestCase
         }
     }
 
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testRegisteredDisablePreservesGlobalChangeCommittedAfterHydration(bool $enabled): void
+    {
+        $sites = Craft::$app->sites->getAllSiteIds();
+        $link = $this->seedShortLink();
+        $link->enabled = !$enabled;
+        $link->setEnabledForSite([$sites[0] => true, $sites[2] => false]);
+        self::assertTrue($this->shortLinks->saveShortLink($link));
+        $this->assertStoredState($link->id, $sites[2], !$enabled, false);
+
+        $this->applyStatus([$link->id], $sites[1], 'disabled', function($event) use ($link, $enabled) {
+            self::assertSame(!$enabled, $event->element->enabled);
+            self::assertTrue($event->element->getEnabledForSite());
+            $fresh = ShortLink::find()->id($link->id)->siteId($link->siteId)->status(null)->one();
+            $fresh->enabled = $enabled;
+            self::assertTrue($this->shortLinks->saveShortLink($fresh));
+            $this->assertStoredState($link->id, $link->siteId, $enabled, true);
+        });
+
+        foreach ($sites as $site) {
+            $this->assertStoredState($link->id, $site, $enabled, !in_array($site, [$sites[1], $sites[2]], true));
+        }
+    }
+
+    public function testRegisteredDisableRestoresFailedItemsAndAllowsRetry(): void
+    {
+        $first = $this->seedShortLink();
+        $second = $this->seedShortLink();
+        $site = $first->siteId;
+        $failed = null;
+        $action = $this->applyStatus([$first->id, $second->id], $site, 'disabled', static function($event) use ($second, &$failed) {
+            if ($event->element->id === $second->id) {
+                $failed = $event->element;
+                $failed->code = 'invalid code!';
+            }
+        });
+        self::assertSame('Status updated, with some failures due to validation errors.', $action->getMessage());
+        self::assertTrue($failed->hasErrors());
+        self::assertTrue($failed->getEnabledForSite());
+        $this->assertStoredState($first->id, $site, true, false);
+        $this->assertStoredState($second->id, $site, true, true);
+        $this->applyStatus([$first->id, $second->id], $site, 'disabled');
+        $this->assertStoredState($second->id, $site, true, false);
+    }
+
+    public function testRegisteredDisableRollsBackListenerFailureAndRestoresRetainedLink(): void
+    {
+        $link = $this->seedShortLink();
+        $elements = Craft::$app->elements;
+        $retained = null;
+        $listener = static function($event) use ($link, &$retained): void {
+            if ($event->element->id === $link->id && !$event->element->propagating) {
+                $retained = $event->element;
+                throw new \RuntimeException('Listener failed');
+            }
+        };
+        $elements->on($elements::EVENT_AFTER_SAVE_ELEMENT, $listener);
+        try {
+            $this->applyStatus([$link->id], $link->siteId, 'disabled');
+            self::fail('The save exception must escape.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Listener failed', $exception->getMessage());
+        } finally {
+            $elements->off($elements::EVENT_AFTER_SAVE_ELEMENT, $listener);
+        }
+        $this->assertStoredState($link->id, $link->siteId, true, true);
+        self::assertTrue($retained->getEnabledForSite());
+        self::assertTrue($retained->enabled);
+        $this->applyStatus([$link->id], $link->siteId, 'disabled');
+        $this->assertStoredState($link->id, $link->siteId, true, false);
+    }
+
     public function testRegisteredEnableHonorsGlobalPauseAfterHydration(): void
     {
         $sites = Craft::$app->sites->getAllSiteIds();

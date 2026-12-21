@@ -19,7 +19,7 @@ use craft\helpers\Db;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 
 /**
- * Reopens globally paused short links only on the selected site.
+ * Applies site status changes against the current global switch.
  *
  * @since 5.31.0
  */
@@ -30,10 +30,11 @@ final class SetStatusAction extends SetStatus
      */
     public function performAction(ElementQueryInterface $query): bool
     {
-        if ($this->status !== self::ENABLED || !Craft::$app->getIsMultiSite()) {
+        if (!Craft::$app->getIsMultiSite() || !in_array($this->status, [self::ENABLED, self::DISABLED], true)) {
             return parent::performAction($query);
         }
 
+        $enable = $this->status === self::ENABLED;
         $elements = Craft::$app->getElements();
         $user = Craft::$app->getUser()->getIdentity();
         $total = $failed = 0;
@@ -42,10 +43,13 @@ final class SetStatusAction extends SetStatus
         /** @var ShortLink $link */
         foreach (Db::each($query) as $link) {
             $total++;
-            if (!$elements->canSave($link, $user) || ($link->enabled && $link->getEnabledForSite())) {
+            if (!$elements->canSave($link, $user)) {
                 continue;
             }
-            if (!$this->enable($link)) {
+            if ($enable ? ($link->enabled && $link->getEnabledForSite()) : !$link->getEnabledForSite()) {
+                continue;
+            }
+            if (!$this->saveStatus($link, $enable)) {
                 $failed++;
             }
         }
@@ -60,7 +64,7 @@ final class SetStatusAction extends SetStatus
         return $failed !== $total;
     }
 
-    private function enable(ShortLink $link): bool
+    private function saveStatus(ShortLink $link, bool $enable): bool
     {
         $global = $link->enabled;
         $local = $link->getEnabledForSite();
@@ -78,10 +82,15 @@ final class SetStatusAction extends SetStatus
                 return false;
             }
 
-            $link->enabled = true;
-            $link->setEnabledForSite($row['enabled'] ? true :
-                [$link->siteId => true] + array_fill_keys(array_column($link->getSupportedSites(), 'siteId'), false));
-            $link->setScenario(Element::SCENARIO_LIVE);
+            if ($enable) {
+                $link->enabled = true;
+                $link->setEnabledForSite($row['enabled'] ? true :
+                    [$link->siteId => true] + array_fill_keys(array_column($link->getSupportedSites(), 'siteId'), false));
+                $link->setScenario(Element::SCENARIO_LIVE);
+            } else {
+                $link->enabled = (bool)$row['enabled'];
+                $link->setEnabledForSite(false);
+            }
             if (!Craft::$app->getElements()->saveElement($link)) {
                 return false;
             }
@@ -90,7 +99,7 @@ final class SetStatusAction extends SetStatus
             return true;
         } finally {
             // Never leave sibling overrides on objects retained by listeners.
-            $link->setEnabledForSite($saved || $local);
+            $link->setEnabledForSite($saved ? $enable : $local);
             if (!$saved) {
                 $link->enabled = $global;
                 $link->setScenario($scenario);

@@ -30,6 +30,8 @@ If the request comes from an integration, check which [status action](../develop
 
 Select the affected site, filter the index by **Disabled**, and reopen the link. If the switch is on or a bulk change failed to stick, update ShortLink Manager and disable the link again. Earlier versions could turn a link back on during a save. Updating preserves the switches currently stored in Craft.
 
+On multisite, check whether an integration paused the link globally while someone chose **Set status → Disable** on one site. In earlier versions, that bulk change could undo the global pause. If the link should stay off everywhere, reapply the global pause through the integration and check each site’s short URL.
+
 Test the short URL in a fresh browser session. A cached 301 or 308 can bypass Craft, so check your CDN or page cache too. A disabled link normally sends visitors to the configured 404 redirect URL. An existing [Link field](../feature-tour/integrations.md#render-a-short-link) can still display the short URL, and a QR image can still be available. Both point to the same short URL, where Craft checks the [link status](../feature-tour/shortlinks.md#link-statuses).
 
 ## Short link returns 404 or redirects to the wrong page
