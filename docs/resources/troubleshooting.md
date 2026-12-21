@@ -339,6 +339,12 @@ Older exports could show `enabled` as `1` when the site switch was on but the li
 
 For a fresh copy, export the original again and check that each site you want to keep disabled shows `0`. Map the **Enabled** column during import. If you skip it, imported rows default to enabled. Use a new code because the [import wizard](../feature-tour/import-export.md) skips existing codes.
 
+## Why does my CSV row show a site error or a different site than I expected?
+
+Check the mapped `siteHandle` first. A nonblank handle wins even if the ID points elsewhere. Correct an unknown handle or leave it blank to use `siteId`. If your spreadsheet changed an ID to a decimal or scientific notation, replace it with the digits of the site ID and [preview the CSV again](../feature-tour/import-export.md#multi-site-imports).
+
+Older versions could read `2x` as site 2 or show a different site in the preview when a handle was present. Updating leaves previous imports unchanged. For a code you already imported, check each site’s destination and enabled switch in the editor. Reimporting skips existing codes.
+
 ## Why is my imported short link disabled on another site?
 
 A destination can appear in the editor even when the link is disabled. Check that the CSV included a row for that site, then check **Import History** for failures. The site must be enabled in ShortLink Manager and you need Craft’s **Edit site** permission when you submit the import.

@@ -94,7 +94,13 @@ After import, a notice shows how many links were imported and how many failed. T
 
 ## Multi-site imports
 
-**Include one row for every site where you want to publish a code.** Use the same `code` on each row and map `siteHandle` or `siteId`. If you map both, the handle takes precedence. Without either column, the row targets the current site only.
+**Include one row for every site where you want to publish a code.** Use the same `code` on each row and map `siteHandle` or `siteId`. Check the **Site** beside each destination in the preview before you import.
+
+- A nonblank `siteHandle` takes precedence in either column order. If Craft can’t find that handle, the row shows an error even if the ID is valid.
+- With a blank or unmapped handle, use the positive whole-number ID of an existing site. Surrounding spaces and leading zeros are fine. For example, `02` selects site 2, while `2x` and `1.9` are errors.
+- If both values are blank or unmapped, the row targets Craft’s current site.
+
+When moving a CSV between installations, check that the handles match. The same numeric ID can refer to different sites.
 
 For example, to publish a promotion in English and German, replace the handles below with your own and map all four columns.
 

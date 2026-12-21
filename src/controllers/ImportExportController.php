@@ -254,7 +254,9 @@ class ImportExportController extends Controller
         $validRows = [];
         $duplicateRows = [];
         $errorRows = [];
-        $defaultSiteId = Craft::$app->getSites()->getCurrentSite()->id;
+        $sites = Craft::$app->getSites();
+        $defaultSite = $sites->getCurrentSite();
+        $sitesById = array_column($sites->getAllSites(), null, 'id');
 
         $existingSlugs = (new \craft\db\Query())
             ->select(['slug'])
@@ -276,8 +278,8 @@ class ImportExportController extends Controller
                 'elementType' => null,
                 'httpCode' => 302,
                 'enabled' => true,
-                'siteId' => null,
-                'siteHandle' => null,
+                'siteId' => '',
+                'siteHandle' => '',
                 'folder' => '',
                 'tags' => [],
                 'trackAnalytics' => true,
@@ -308,12 +310,12 @@ class ImportExportController extends Controller
                     } else {
                         $item[$fieldName] = in_array(strtolower($value), ['1', 'true', 'yes', 'enabled'], true);
                     }
-                } elseif ($fieldName === 'httpCode' || $fieldName === 'siteId' || $fieldName === 'elementId') {
+                } elseif ($fieldName === 'httpCode' || $fieldName === 'elementId') {
                     $item[$fieldName] = $value === '' ? null : (int)$value;
                 } elseif ($fieldName === 'qrCodeSize' || $fieldName === 'qrLogoId') {
                     $item[$fieldName] = $value === '' ? null : (int)$value;
-                } elseif ($fieldName === 'siteHandle') {
-                    $item['siteHandle'] = $value;
+                } elseif ($fieldName === 'siteHandle' || $fieldName === 'siteId') {
+                    $item[$fieldName] = $value;
                 } elseif ($fieldName === 'folder') {
                     $item['folder'] = CsvImportHelper::stripFormulaEscapePrefix($value);
                 } elseif ($fieldName === 'tags') {
@@ -325,25 +327,25 @@ class ImportExportController extends Controller
                 }
             }
 
-            $siteHandle = trim((string)($item['siteHandle'] ?? ''));
-            if ($siteHandle !== '') {
-                $site = Craft::$app->getSites()->getSiteByHandle($siteHandle);
-                if (!$site) {
-                    $errorRows[] = [
-                        'rowNumber' => $rowNumber,
-                        'code' => $item['code'] ?: '-',
-                        'destinationUrl' => $item['destinationUrl'] ?: '-',
-                        'error' => $this->invalidSiteHandleError($siteHandle),
-                    ];
-                    continue;
-                }
-                $resolvedSiteId = (int)$site->id;
-            } elseif ($item['siteId'] !== null) {
-                $resolvedSiteId = (int)$item['siteId'];
-            } else {
-                $resolvedSiteId = (int)$defaultSiteId;
+            // Match the whole ID against Craft's sites before any numeric conversion.
+            $site = match (true) {
+                $item['siteHandle'] !== '' => $sites->getSiteByHandle($item['siteHandle']),
+                $item['siteId'] !== '' => $sitesById[ltrim($item['siteId'], '0')] ?? null,
+                default => $defaultSite,
+            };
+            if (!$site) {
+                $attribute = $item['siteHandle'] !== '' ? 'siteHandle' : 'siteId';
+                $errorRows[] = [
+                    'rowNumber' => $rowNumber,
+                    'code' => $item['code'] ?: '-',
+                    'destinationUrl' => $item['destinationUrl'] ?: '-',
+                    'error' => $this->invalidSiteError($attribute, $item[$attribute]),
+                ];
+                continue;
             }
+            $resolvedSiteId = (int)$site->id;
             $item['resolvedSiteId'] = $resolvedSiteId;
+            $item['resolvedSiteName'] = $site->name;
 
             $item['qrCodeSize'] = $this->resolveImportedQrCodeSize($item['qrCodeSize']);
 
@@ -536,7 +538,6 @@ class ImportExportController extends Controller
             try {
                 $primaryRow = $slugRows[0];
                 $siteId = (int)($primaryRow['resolvedSiteId'] ?? $primaryRow['siteId'] ?? Craft::$app->getSites()->getCurrentSite()->id);
-                $site = Craft::$app->getSites()->getSiteById($siteId);
                 if (!$this->canImportToSite($siteId)) {
                     $failed += count($slugRows);
                     continue;
@@ -769,20 +770,17 @@ class ImportExportController extends Controller
         return SlugHandleHelper::normalizeSlug($code, '');
     }
 
-    private function invalidSiteHandleError(string $siteHandle): string
+    private function invalidSiteError(string $attribute, string $value): string
     {
-        $validHandles = array_map(
-            static fn($site): string => (string)$site->handle,
-            Craft::$app->getSites()->getAllSites(),
-        );
-        $model = new DynamicModel(['siteHandle' => $siteHandle]);
-        $model->addRule('siteHandle', 'in', [
-            'range' => $validHandles,
+        $column = $attribute === 'siteHandle' ? 'handle' : 'id';
+        $model = new DynamicModel([$attribute => $value]);
+        $model->addRule($attribute, 'in', [
+            'range' => array_column(Craft::$app->getSites()->getAllSites(), $column),
             'strict' => true,
         ]);
         $model->validate();
 
-        return (string)$model->getFirstError('siteHandle');
+        return (string)$model->getFirstError($attribute);
     }
 
     private function shortLinkValidationError(string $attribute, mixed $value): string

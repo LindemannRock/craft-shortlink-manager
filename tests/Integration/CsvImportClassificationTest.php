@@ -66,6 +66,13 @@ final class CsvImportClassificationTest extends TestCase
                 (int)$handleSite->id,
                 (int)$numericSite->id,
             ],
+            'malformed-id-with-handle' => [
+                ['code', 'destinationUrl', 'siteId', 'siteHandle'],
+                ['2x', " $handleSite->handle "],
+                ['1.9', $numericSite->handle],
+                (int)$handleSite->id,
+                (int)$numericSite->id,
+            ],
             'handle-only' => [
                 [0 => 'code', 1 => 'destinationUrl', 2 => 'siteHandle'],
                 [$handleSite->handle],
@@ -254,10 +261,54 @@ final class CsvImportClassificationTest extends TestCase
         });
     }
 
-    public function testDisabledUneditableAndUnknownSitesLeaveNoPersistedRows(): void
+    public function testInvalidSiteIdsCannotClaimAValidSiteOrDisplaceItsRow(): void
+    {
+        [$primary, $secondary] = $this->twoSites();
+        $id = (string)$secondary->id;
+        $invalid = [
+            '0', '-1', $id . 'x', $primary->id . '.9', $id . 'e0', 'text',
+            (string)(max(Craft::$app->getSites()->getAllSiteIds()) + 1000000),
+            str_repeat('9', 40),
+        ];
+        $this->withSettings(['enabledSites' => [$primary->id, $secondary->id]], function() use ($primary, $secondary, $invalid, $id): void {
+            $code = $this->importCode('numeric');
+            $filename = $this->importFilename('numeric');
+            $rows = [];
+            foreach ($invalid as $index => $value) {
+                $rows[] = [$index === 2 ? $code : $this->importCode("invalid-$index"), 'https://example.org/bad', $value, ''];
+            }
+            $rows[] = [$code, 'https://example.org/good', " 00$id ", ' '];
+            $rows[] = [$code, 'https://example.org/duplicate', $id, ''];
+            $rows[] = [$code, 'https://example.org/default', ' ', ''];
+            $result = $this->previewAndImport(
+                ['code', 'destinationUrl', 'siteId', 'siteHandle'],
+                $rows,
+                $filename,
+                ['shortLinkManager:importLinks', 'editSite:' . $primary->uid, 'editSite:' . $secondary->uid],
+            );
+
+            $preview = $result['preview'];
+            self::assertSame(array_column(array_slice($rows, 0, count($invalid)), 0), array_column($preview['errorRows'], 'code'));
+            foreach ($preview['errorRows'] as $row) {
+                self::assertStringContainsString('Site', $row['error']);
+                if ($row['code'] !== $code) {
+                    self::assertSame(0, $this->countMainRowsByCode($row['code']));
+                }
+            }
+            self::assertSame([$secondary->id, $primary->id], array_column($preview['validRows'], 'resolvedSiteId'));
+            self::assertSame(['https://example.org/duplicate'], array_column($preview['duplicateRows'], 'destinationUrl'));
+            $linkId = $this->linkIdByCode($code);
+            self::assertNotNull($linkId);
+            self::assertSame('https://example.org/good', $this->contentDestination($linkId, $secondary->id));
+            self::assertSame('https://example.org/default', $this->contentDestination($linkId, $primary->id));
+            self::assertSame(2, $this->historyValue($filename, 'imported'));
+            self::assertSame(0, $this->historyValue($filename, 'failed'));
+        });
+    }
+
+    public function testDisabledAndUneditableSitesFailAtSubmission(): void
     {
         [$enabledSite, $deniedSite] = $this->twoSites();
-        $unknownSiteId = max(Craft::$app->getSites()->getAllSiteIds()) + 1000000;
         $cases = [
             'plugin-disabled' => [
                 [0 => 'code', 1 => 'destinationUrl', 2 => 'siteHandle'],
@@ -272,13 +323,6 @@ final class CsvImportClassificationTest extends TestCase
                 [(int)$enabledSite->id, (int)$deniedSite->id],
                 ['shortLinkManager:importLinks', 'editSite:' . $enabledSite->uid],
                 (int)$deniedSite->id,
-            ],
-            'unknown-id' => [
-                [0 => 'code', 1 => 'destinationUrl', 2 => 'siteId'],
-                [(string)$unknownSiteId],
-                [(int)$enabledSite->id, (int)$deniedSite->id],
-                ['shortLinkManager:importLinks', 'editSite:' . $enabledSite->uid, 'editSite:' . $deniedSite->uid],
-                $unknownSiteId,
             ],
         ];
 
