@@ -148,12 +148,10 @@ class ShortLinkType extends BaseElementLinkType
             ],
             'single' => true,
             'showSiteMenu' => false,
+            // Let the modal inherit both criteria. Craft replaces the entire array on override.
             'modalSettings' => [
                 'context' => 'modal',
                 'defaultSiteId' => $currentSite->id,
-                'criteria' => [
-                    'siteId' => $currentSite->id,
-                ],
             ],
         ]);
     }

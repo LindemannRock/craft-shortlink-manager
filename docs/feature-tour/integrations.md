@@ -119,6 +119,10 @@ ShortLink Manager registers itself as a link type option for Craft's native [Lin
 
 In the Link field settings, allow **ShortLink** under **Allowed Link Types**. Craft uses the short link’s title as the default label. To let editors override it, turn on **Show the “Label” field**.
 
+When you choose a short link, the picker lists only links that are active on the site you’re editing. A link that’s disabled on one site can still appear on another. Scheduled links appear once they go live, and expired links drop out of the list.
+
+If a link becomes unavailable after you select it, Craft keeps the saved selection when you edit the entry or Matrix block. You can leave it in place until the link is active again or replace it with an active link.
+
 ### Render a short link
 
 Use the field’s public short URL so clicks go through the redirect. For example, in a Matrix block with a Link field named `ctaLink`, omit the anchor when the selection no longer resolves.

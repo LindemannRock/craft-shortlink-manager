@@ -2,6 +2,12 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why is my saved short link missing from the Link field picker?
+
+The [Craft Link field](../feature-tour/integrations.md) keeps an existing selection even when you can’t choose it again. Older versions also let you select inactive links. Saving the entry again won’t make the redirect work.
+
+Open the short link on the site you’re editing. Check the global and site switches, post date and expiry date. If the link should be live, correct its publication settings. Otherwise, choose an active replacement or clear the field if it’s optional.
+
 ## Why did editing a link I just created change the primary site’s destination?
 
 Older versions could return the primary site’s copy when you [created a standalone URL](../developers/template-variables.md) on another site without passing `siteId`. Saving a new destination on that copy changed the primary site.

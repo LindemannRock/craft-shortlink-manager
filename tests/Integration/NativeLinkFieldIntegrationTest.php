@@ -54,7 +54,7 @@ final class NativeLinkFieldIntegrationTest extends TestCase
         self::assertSame(1, $input['limit']);
         self::assertFalse($input['showSiteMenu']);
         self::assertSame($siteId, $input['modalSettings']['defaultSiteId']);
-        self::assertSame(['siteId' => $siteId], $input['modalSettings']['criteria']);
+        self::assertArrayNotHasKey('criteria', $input['modalSettings']);
         self::assertSame('modal', $input['modalSettings']['context'] ?? null);
     }
 
@@ -256,16 +256,23 @@ final class NativeLinkFieldIntegrationTest extends TestCase
         self::assertSame($link->getUrl(), $type->renderValue($token));
     }
 
-    public function testExpiredAndPendingReferencesRemainValidOutsideThePicker(): void
+    public function testUnavailableSelectionsKeepTheirStoredValueAndDefaultUrl(): void
     {
-        foreach (['expired', 'pending'] as $status) {
+        $field = new Link(['types' => ['shortLink']]);
+        foreach (['disabled', 'expired', 'pending'] as $status) {
             $link = $this->seedShortLink();
+            $stored = $field->normalizeValue(['type' => 'shortLink', 'value' => $link->id], null)->serialize();
+            $link->enabled = $status !== 'disabled';
             $link->postDate = new \DateTime($status === 'pending' ? '+1 day' : '-2 days');
             $link->dateExpired = $status === 'expired' ? new \DateTime('-1 day') : null;
             self::assertTrue($this->shortLinks->saveShortLink($link));
             self::assertTrue(ShortLink::find()->id($link->id)->status($status)->exists());
             self::assertFalse(ShortLink::find()->id($link->id)->status('enabled')->exists());
-            $this->assertValidation("{shortLink:$link->id:url}");
+            $value = $field->normalizeValue($stored, null);
+            self::assertSame($stored, $value->serialize());
+            self::assertSame($link->getUrl(), $value->getUrl());
+            self::assertSame('', $value->getUrl(false));
+            $this->assertValidation($stored['value']);
         }
     }
 
