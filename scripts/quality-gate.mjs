@@ -14,6 +14,12 @@ const workspaceHostMode = workspaceMode && !insideDdev;
 
 const constituents = [
     {
+        id: 'php-diagnostics',
+        family: 'php-compiler',
+        standalone: ['composer', ['check-php-diagnostics']],
+        workspace: ['ddev', ['exec', 'cd plugins/shortlink-manager && composer check-php-diagnostics']],
+    },
+    {
         id: 'composer-validation',
         family: 'package-validity',
         standalone: ['composer', ['--no-plugins', 'validate', '--no-check-publish', '--no-interaction']],
