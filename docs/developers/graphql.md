@@ -12,12 +12,12 @@ There are three GraphQL surfaces:
 
 GraphQL access is controlled by Craft schemas. ShortLink Manager does not have a separate GraphQL toggle.
 
-Enable these on the schema used by your frontend token:
+Choose permissions on the schema your client uses. Requests without a token use the public schema when it’s enabled.
 
 | Area | Required access |
 |---|---|
 | Sites | The site the frontend queries, for example `en` |
-| ShortLink Manager | `Query ShortLink Manager data` |
+| ShortLink Manager | Enable `Query ShortLink Manager data` for the resolve and list queries |
 | Entries | Only needed when querying entries that contain ShortLink fields or Craft Link fields |
 
 The ShortLink Manager scope is:
@@ -26,7 +26,13 @@ The ShortLink Manager scope is:
 |---|---|
 | `shortlinkManager.all:read` | Allows ShortLink Manager GraphQL queries |
 
-For public frontend requests, use the GraphQL token for a schema that has the site and ShortLink Manager permission enabled. A logged-in Control Panel user may see different results in GraphiQL than an external client using a token.
+Test with the same token as your frontend. An administrator using GraphiQL can see different results. The plugin permission controls the two queries below. Fields on an entry follow the source entry’s visibility and field layout. A native Craft Link field can render a different site’s version from the one you get by resolving a code explicitly.
+
+### Choose a site for both queries
+
+Pass a site handle such as `site: "en"` or a positive `siteId`. Craft looks up the trimmed handle first. A nonblank handle wins even if you also send an ID. If the handle is blank, the ID applies. To use Craft’s current site for the request, omit both arguments or pass `null`.
+
+If the site doesn’t exist or the schema can’t read it, resolve returns `null` and list returns `[]`. Neither records a hit or an analytics event. The same applies to `siteId: 0` or a negative ID without a nonblank handle. ShortLink Manager never retries another site for a missing translation.
 
 ## Resolve a shortlink
 
@@ -93,8 +99,6 @@ Variables:
   "queryString": "utm_source=app"
 }
 ```
-
-You can pass either `site` or `siteId`. If both are present, `site` wins. Invalid explicit site handles or IDs return no result instead of falling back to another site.
 
 When no shortlink matches, `null` is returned:
 
@@ -171,7 +175,8 @@ query Shortlinks($siteId: Int, $limit: Int) {
 The list query:
 
 - returns enabled shortlinks for the requested site
-- accepts `site` or `siteId`
+- uses the [same site selection rules](#choose-a-site-for-both-queries) as resolve
+- can list enabled shortlinks even if you’ve turned off redirects for that site in ShortLink Manager
 - defaults `limit` to 100 when omitted, and caps it at 500
 - does not increment `hits`
 - does not write analytics
@@ -311,7 +316,7 @@ query {
 
 ### `Schema doesn't have access to the site`
 
-Enable the requested site on the GraphQL schema. This applies to both token-based requests and the public/default schema.
+Check the site permissions on the active schema. Craft can reject the request before it reaches a resolver. If the query runs but gives you an empty result, [check the site arguments and permissions](../resources/troubleshooting.md#why-does-graphql-return-null-or-an-empty-list).
 
 ### `Cannot query field "myField" on type "EntryInterface"`
 

@@ -2,6 +2,14 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why does GraphQL return null or an empty list?
+
+If the [GraphQL queries](../developers/graphql.md) are missing from your schema, enable **Query ShortLink Manager data**. If they run but return `null` or `[]`, check which site the frontend requested and whether its token can read that site. For requests without a token, check the public schema.
+
+Older versions could return the current site’s links for `siteId: 0` or a negative ID. Remove that placeholder to use the current site. To request a particular translation, send its handle alone, for example `site: "en"`. A leftover nonblank handle overrides the ID, even when the handle is invalid.
+
+Try the list query first. It won’t add visits. If the link appears there but won’t resolve, check that ShortLink Manager is enabled for redirects on that site.
+
 ## Why is my saved short link missing from the Link field picker?
 
 The [Craft Link field](../feature-tour/integrations.md) keeps an existing selection even when you can’t choose it again. Older versions also let you select inactive links. Saving the entry again won’t make the redirect work.

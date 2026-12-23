@@ -10,6 +10,7 @@ namespace lindemannrock\shortlinkmanager\gql\resolvers;
 
 use Craft;
 use craft\gql\base\Resolver;
+use craft\helpers\Gql;
 use GraphQL\Type\Definition\ResolveInfo;
 use lindemannrock\base\helpers\GqlHelper;
 use lindemannrock\base\helpers\UrlSafetyHelper;
@@ -99,17 +100,29 @@ class ShortLinkResolver extends Resolver
     }
 
     /**
-     * Resolve site arguments using the current site as fallback.
+     * Resolve a readable site, defaulting only when no identifier was supplied.
      *
      * @param array<string, mixed> $arguments
      * @return int|null
      */
     private static function resolveRequestedSiteId(array $arguments): ?int
     {
-        return GqlHelper::resolveSiteId(
+        // Base gives a nonblank handle precedence and uses the fallback for nonpositive IDs.
+        $siteId = GqlHelper::resolveSiteId(
             $arguments,
-            Craft::$app->getSites()->getCurrentSite()->id,
+            isset($arguments['siteId']) ? null : Craft::$app->getSites()->getCurrentSite()->id,
         );
+        if ($siteId === null) {
+            return null;
+        }
+
+        foreach (Gql::getAllowedSites() as $site) {
+            if ($site->id === $siteId) {
+                return $siteId;
+            }
+        }
+
+        return null;
     }
 
     private static function findShortLink(string $code, int $siteId): ?ShortLink

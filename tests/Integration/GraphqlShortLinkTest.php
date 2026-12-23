@@ -11,6 +11,9 @@ declare(strict_types=1);
 namespace lindemannrock\shortlinkmanager\tests\Integration;
 
 use Craft;
+use craft\errors\GqlException;
+use craft\models\GqlSchema;
+use craft\models\Site;
 use craft\web\Request as WebRequest;
 use GraphQL\Type\Definition\ResolveInfo;
 use lindemannrock\base\testing\StubConsoleRequest;
@@ -31,12 +34,19 @@ final class GraphqlShortLinkTest extends TestCase
 {
     private const TEST_SALT = '0123456789abcdef0123456789abcdef';
 
+    private ?GqlSchema $previousSchema = null;
     private ?YiiRequest $savedRequest = null;
 
     protected function setUp(): void
     {
         parent::setUp();
 
+        try {
+            $this->previousSchema = Craft::$app->getGql()->getActiveSchema();
+        } catch (GqlException) {
+            // Console tests normally start without a schema.
+        }
+        $this->allowSites(...Craft::$app->getSites()->getAllSites());
         $this->savedRequest = Craft::$app->getRequest();
         Craft::$app->set('request', new StubConsoleRequest(userIp: '203.0.113.42'));
 
@@ -52,6 +62,7 @@ final class GraphqlShortLinkTest extends TestCase
 
     protected function tearDown(): void
     {
+        Craft::$app->getGql()->setActiveSchema($this->previousSchema);
         if ($this->savedRequest !== null) {
             Craft::$app->set('request', $this->savedRequest);
         }
@@ -73,6 +84,7 @@ final class GraphqlShortLinkTest extends TestCase
 
     public function testQueryDefinitionsAreSchemaPermissionGated(): void
     {
+        Craft::$app->getGql()->setActiveSchema(new GqlSchema());
         self::assertSame([], ShortLinkQuery::getQueries());
     }
 
@@ -231,6 +243,64 @@ final class GraphqlShortLinkTest extends TestCase
         ]));
         self::assertSame(0, $this->fetchHitsFromDb((int)$link->id));
         self::assertSame(0, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+    }
+
+    public function testNonpositiveIdsCannotSelectTheCurrentSite(): void
+    {
+        $site = Craft::$app->getSites()->getCurrentSite();
+        $link = $this->seedShortLink(['siteId' => $site->id]);
+        Craft::$app->set('request', new GraphqlWebRequest());
+        foreach (['siteId: 0', 'siteId: -1', 'site: " ", siteId: 0', 'siteId: 999999999', 'site: "unknown", siteId: ' . $site->id] as $args) {
+            $this->assertSiteMiss($link, $args);
+        }
+
+        foreach (['site: " ' . $site->handle . ' ", siteId: 0', 'siteId: null', 'site: " "', ''] as $index => $args) {
+            $this->assertSiteMatch($link, $args, $site, 'https://example.com/test', $index + 1);
+        }
+    }
+
+    public function testSchemaSitesRestrictExplicitAndDefaultLookupsBeforeTracking(): void
+    {
+        $sites = Craft::$app->getSites();
+        $original = $sites->getCurrentSite();
+        $primary = $sites->getPrimarySite();
+        $other = $this->secondarySite();
+        $link = $this->seedShortLink(['destinationUrl' => 'https://example.com/en']);
+        $this->setDestinationForSite($link, $other->id, 'https://example.com/de');
+        Craft::$app->set('request', new GraphqlWebRequest());
+
+        try {
+            $sites->setCurrentSite($other);
+            $this->allowSites($primary);
+            foreach ([
+                '',
+                'siteId: null',
+                "siteId: $other->id",
+                "site: \"$other->handle\"",
+                "site: \"$other->handle\", siteId: $primary->id",
+                "site: \"$other->handle\", siteId: 0",
+            ] as $args) {
+                $this->assertSiteMiss($link, $args);
+            }
+            $this->allowSites();
+            $this->assertSiteMiss($link, "siteId: $primary->id");
+            $this->allowSites($primary, $other);
+            $this->withSettings(['enabledSites' => [$primary->id]], function() use ($link, $other): void {
+                $data = $this->querySite($link, '');
+                self::assertNull($data['match']);
+                self::assertSame([$link->id], array_column($data['links'], 'id'));
+                self::assertSame([$other->id], array_column($data['links'], 'siteId'));
+                self::assertSame(0, $this->fetchHitsFromDb((int)$link->id));
+                self::assertSame(0, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+            });
+            $this->assertSiteMatch($link, '', $other, 'https://example.com/de', 1);
+            $this->assertSiteMatch($link, "siteId: $other->id", $other, 'https://example.com/de', 2);
+            $this->allowSites($primary);
+            $this->assertSiteMiss($link, '', 2);
+            $this->assertSiteMatch($link, "site: \"$primary->handle\", siteId: $other->id", $primary, 'https://example.com/en', 3);
+        } finally {
+            $sites->setCurrentSite($original);
+        }
     }
 
     public function testDisabledSiteDisabledLinkAndMissingDestinationAreRejected(): void
@@ -404,7 +474,57 @@ final class GraphqlShortLinkTest extends TestCase
         $this->shortLinks->invalidateShortLinkCache($linkId);
     }
 
-    private function secondarySite(): \craft\models\Site
+    private function allowSites(Site ...$sites): void
+    {
+        Craft::$app->getGql()->setActiveSchema(new GqlSchema([
+            'scope' => ['shortlinkManager.all:read', ...array_map(static fn(Site $site): string => "sites.$site->uid:read", $sites)],
+        ]));
+    }
+
+    /** @return array<string, mixed> */
+    private function querySite(ShortLink $link, string $args): array
+    {
+        $listArgs = $args === '' ? '' : "($args)";
+        $query = <<<GRAPHQL
+{
+  match: shortlinkManagerResolveShortlink(code: "$link->slug", $args) { id siteId resolvedDestinationUrl }
+  links: shortlinkManagerShortlinks$listArgs { id siteId resolvedDestinationUrl }
+}
+GRAPHQL;
+        $gql = Craft::$app->getGql();
+        $config = Craft::$app->getConfig()->getGeneral();
+        $cache = $config->enableGraphqlCaching;
+        $result = $gql->executeQuery($gql->getActiveSchema(), $query);
+        self::assertSame($cache, $config->enableGraphqlCaching);
+        self::assertArrayNotHasKey('errors', $result, json_encode($result, JSON_THROW_ON_ERROR));
+
+        return $result['data'];
+    }
+
+    private function assertSiteMiss(ShortLink $link, string $args, int $hits = 0): void
+    {
+        $data = $this->querySite($link, $args);
+        self::assertSame($hits, $this->fetchHitsFromDb((int)$link->id), $args);
+        self::assertSame($hits, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+        self::assertSame(['match' => null, 'links' => []], $data, $args);
+    }
+
+    private function assertSiteMatch(ShortLink $link, string $args, Site $site, string $url, int $hits): void
+    {
+        $data = $this->querySite($link, $args);
+        $expected = ['id' => $link->id, 'siteId' => $site->id, 'resolvedDestinationUrl' => $url];
+        self::assertSame(['match' => $expected, 'links' => [$expected]], $data, $args);
+        self::assertSame($hits, $this->fetchHitsFromDb((int)$link->id));
+        self::assertSame($hits, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+        $row = (new \craft\db\Query())->from('{{%shortlinkmanager_analytics}}')
+            ->where(['linkId' => $link->id])->orderBy(['id' => SORT_DESC])->one();
+        self::assertIsArray($row);
+        self::assertSame($site->id, (int)$row['siteId']);
+        self::assertSame($url, $row['destinationUrl']);
+        self::assertSame(['source' => 'graphql'], $this->decodeAnalyticsMetadata($row['metadata']));
+    }
+
+    private function secondarySite(): Site
     {
         $primarySiteId = Craft::$app->getSites()->getPrimarySite()->id;
         foreach (Craft::$app->getSites()->getAllSites() as $site) {

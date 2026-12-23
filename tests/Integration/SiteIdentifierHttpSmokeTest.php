@@ -63,6 +63,97 @@ final class SiteIdentifierHttpSmokeTest extends TestCase
         }
     }
 
+    public function testPublicAndBearerSchemasApplyTheirOwnSiteGrants(): void
+    {
+        $root = $this->disposableProjectRoot();
+        $port = $this->availablePort();
+        $origin = "http://127.0.0.1:$port";
+        $this->writeConfig($root, $origin . '/{siteHandle}');
+        $primary = Craft::$app->getSites()->getPrimarySite();
+        $other = $this->secondarySite();
+        $link = $this->seedShortLink(['siteId' => $other->id, 'destinationUrl' => 'https://example.com/de']);
+        $this->setDestinationForSite($link, $primary, 'https://example.com/en');
+        $gql = Craft::$app->getGql();
+        $public = $gql->getPublicSchema();
+        $publicToken = $gql->getPublicToken();
+        self::assertNotNull($public);
+        self::assertNotNull($publicToken);
+        $scope = $public->scope;
+        $enabled = $publicToken->enabled;
+        $schema = new GqlSchema([
+            'name' => 'shortlink-private-' . bin2hex(random_bytes(6)),
+            'scope' => ['shortlinkManager.all:read', "sites.$other->uid:read"],
+        ]);
+        $token = new GqlToken([
+            'name' => $schema->name,
+            'accessToken' => bin2hex(random_bytes(24)),
+            'enabled' => true,
+        ]);
+
+        try {
+            $public->scope = ["sites.$primary->uid:read"];
+            $publicToken->enabled = true;
+            self::assertTrue($gql->saveSchema($public));
+            self::assertTrue($gql->saveToken($publicToken));
+            Craft::$app->getProjectConfig()->saveModifiedConfigData();
+            self::assertTrue($gql->saveSchema($schema));
+            $token->schemaId = $schema->id;
+            self::assertTrue($gql->saveToken($token));
+            $this->startServer($root, $port);
+
+            $body = json_encode(['query' => <<<GRAPHQL
+{
+  match: shortlinkManagerResolveShortlink(code: "$link->slug", siteId: $other->id) { id siteId resolvedDestinationUrl }
+  links: shortlinkManagerShortlinks(site: "$other->handle") { id siteId }
+  invalid: shortlinkManagerShortlinks(siteId: 0) { id }
+}
+GRAPHQL], JSON_THROW_ON_ERROR);
+            $endpoint = $origin . '/index.php?p=actions/graphql/api';
+            $headers = ['Content-Type: application/json'];
+            $response = $this->request($endpoint, rawBody: $body, headers: $headers);
+            $payload = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR);
+            // Production Craft omits unknown fields when debug validation is off.
+            self::assertSame(200, $response['status']);
+            self::assertSame(['data' => []], $payload);
+            self::assertSame(0, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+            self::assertSame(0, $this->fetchHitsFromDb((int)$link->id));
+
+            $public->scope[] = 'shortlinkManager.all:read';
+            self::assertTrue($gql->saveSchema($public));
+            $hits = 0;
+            foreach ([false, true, false, true] as $authorized) {
+                $response = $this->request($endpoint, rawBody: $body, headers: $authorized
+                    ? [...$headers, 'Authorization: Bearer ' . $token->accessToken]
+                    : $headers);
+                self::assertSame(200, $response['status'], $response['body']);
+                $payload = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR);
+                self::assertArrayNotHasKey('errors', $payload);
+                $row = ['id' => $link->id, 'siteId' => $other->id];
+                self::assertSame([
+                    'match' => $authorized ? $row + ['resolvedDestinationUrl' => 'https://example.com/de'] : null,
+                    'links' => $authorized ? [$row] : [],
+                    'invalid' => [],
+                ], $payload['data']);
+                $hits += (int)$authorized;
+                self::assertSame($hits, $this->fetchHitsFromDb((int)$link->id));
+                self::assertSame($hits, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+            }
+        } finally {
+            $this->stopServer();
+            if ($token->id) {
+                $gql->deleteTokenById($token->id);
+            }
+            if ($schema->id) {
+                $gql->deleteSchemaById($schema->id);
+            }
+            $public->scope = $scope;
+            $publicToken->enabled = $enabled;
+            self::assertTrue($gql->saveSchema($public));
+            self::assertTrue($gql->saveToken($publicToken));
+            Craft::$app->getProjectConfig()->saveModifiedConfigData();
+        }
+    }
+
     public function testGeneratedHandleIdAndUidUrlsReachExactSiteOverHttp(): void
     {
         $projectRoot = $this->disposableProjectRoot();
