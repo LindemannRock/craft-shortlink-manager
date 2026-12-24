@@ -69,7 +69,11 @@ Enable `enableQrLogo` in settings to add a brand logo to the center of QR codes.
 - Optionally restrict which asset volume logos can come from (`qrLogoVolumeUid`).
 - Control the **logo size** as a percentage of the QR code width (10–30%, default 20%).
 
-Per-link logo overrides use the `qrLogoId` field on the short link edit page.
+Choose a logo on the short link edit page (`qrLogoId`) to override the default. Clear that selection to use the default again.
+
+To update a logo across many links, replace its file in **Assets**. The next PNG request that reaches Craft uses the new artwork wherever that Asset is selected, including links that inherit it. The QR URL and the address encoded in the image stay the same. Download a new copy for any artwork you distribute as a file.
+
+If you move the selected Asset to Trash, the PNG appears without a logo. A trashed override still takes precedence over the default. Restoring an Asset whose file was kept brings its artwork back. Permanently deleting an override clears the selection, so the default can apply again.
 
 Logo inputs can be readable JPEG, PNG, or GIF Craft Assets. Assets on local and remote volumes are supported through Craft's temporary-copy API. The overlay is PNG-only and is composed with GD after the base QR image is rendered. If the selected logo is missing, inaccessible, corrupt, or unsupported, ShortLink Manager returns the valid unbranded PNG instead.
 
@@ -178,7 +182,11 @@ Generated QR codes are cached to avoid regenerating on every request.
 | `qrCodeCacheDuration` | `86400` | Cache TTL in seconds (24 hours) |
 | `cacheStorageMethod` @since(5.3.0) | `'file'` | Persistent cache selection: `'file'`, `'craft'`, or the backward-compatible `'redis'` application-cache token |
 
-Each public short link has one effective QR cache identity for its saved URL and appearance. Repeated anonymous requests reuse that identity; saving an effective option produces a different canonical output. Direct programmatic renders use cache identities based on their normalized rendering options. Authenticated unsaved previews and downloads bypass persistent plugin-file, Craft application-cache, and disabled-storage decisions entirely.
+ShortLink Manager reuses public QR images for the saved URL and appearance. For PNGs with a selected logo, it also checks the site and the Asset’s cache generation in Craft, even when QR files are stored on disk. You can replace a logo or upgrade the plugin without manually clearing the QR cache.
+
+Browsers and CDNs can reuse a public image for up to 24 hours under the default HTTP response headers. Changing `qrCodeCacheDuration` controls storage inside Craft. It does not recall copies already delivered to visitors. See [How to check an outdated logo](../resources/troubleshooting.md#the-public-qr-code-shows-an-old-logo).
+
+Direct programmatic renders use cache identities based on their normalized rendering options. Authenticated unsaved previews and downloads bypass persistent plugin-file, Craft application-cache, and disabled-storage decisions entirely.
 
 On durable hosts, `'file'` uses ShortLink Manager's plugin-owned file family. On ephemeral hosts, it attempts to use Craft's configured application cache when that cache is suitable for cross-request persistence. Choose `'craft'` to select that suitable Craft application cache explicitly. The older `'redis'` token is retained for backward compatibility and makes the same application-cache selection; it does not configure Redis or prove that Craft's cache component is Redis-backed. When the application cache is unsuitable, persistent QR storage is disabled instead of falling back to a different persistent backend.
 

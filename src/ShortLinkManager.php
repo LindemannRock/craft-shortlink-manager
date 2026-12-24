@@ -824,6 +824,8 @@ class ShortLinkManager extends Plugin
      */
     private function installEventListeners(): void
     {
+        Event::on(Elements::class, Elements::EVENT_INVALIDATE_CACHES, QrCodeService::onInvalidateLogo(...));
+
         // Listen for element URI changes to update shortlink destinations
         Event::on(
             Elements::class,

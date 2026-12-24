@@ -325,6 +325,14 @@ If a logo cannot be read, copied from its Asset volume, or decoded as JPEG, PNG,
 
 QR cache failures do not prevent a valid image response. Invalid cached image data is ignored and replaced only after regeneration succeeds; persistent generation errors are recorded separately in the plugin logs.
 
+## The public QR code shows an old logo
+
+1. Open the short link on the affected site. Check its logo override first, then the default under **Settings → QR Codes**. A selected override that is in Trash or unavailable on that site produces an unbranded PNG. Clear the override to inherit the default.
+2. Save your changes and download a PNG from the editor. This request bypasses the persistent QR cache. If the artwork is missing, check that the selected Asset is available on that site and that Craft can read its original file. SVG output always omits logos.
+3. Compare the download with a new request for the same public image URL. If you use a CDN or reverse proxy, check the response directly from Craft too. When the origin is current, refresh the browser with caching disabled and purge that image URL at the proxy if needed. A previously cached public response can remain fresh for 24 hours.
+
+Use **Assets** in Craft to replace the logo file. Overwriting a file directly on the storage server can bypass Craft’s cache notifications. Replacing the file in Craft updates all links using that Asset without a manual plugin cache clear.
+
 ## Persistent QR or device-detection caching is unavailable
 
 ShortLink Manager accepts three `cacheStorageMethod` tokens, but they select two effective storage families:

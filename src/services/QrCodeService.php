@@ -23,12 +23,15 @@ use BaconQrCode\Renderer\RendererStyle\EyeFill;
 use BaconQrCode\Renderer\RendererStyle\Fill;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
+use Craft;
 use craft\base\Component;
 use craft\elements\Asset;
+use craft\events\InvalidateElementCachesEvent;
 use lindemannrock\base\helpers\PluginHelper;
 use lindemannrock\base\helpers\QrCodeRendererHelper;
 use lindemannrock\logginglibrary\traits\LoggingTrait;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
+use yii\caching\TagDependency;
 
 /**
  * QR Code Service
@@ -38,6 +41,8 @@ use lindemannrock\shortlinkmanager\ShortLinkManager;
 class QrCodeService extends Component
 {
     use LoggingTrait;
+
+    private int $overlayFailures = 0;
 
     private const FORMAT_PNG = 'png';
     private const FORMAT_SVG = 'svg';
@@ -51,6 +56,61 @@ class QrCodeService extends Component
     {
         parent::init();
         $this->setLoggingHandle(ShortLinkManager::$plugin->id);
+    }
+
+    /**
+     * Craft invalidates element tags before committing. Retire any generation
+     * acquired by a reader of the old committed state during that window.
+     *
+     * @internal
+     * @since 5.31.0
+     */
+    public static function onInvalidateLogo(InvalidateElementCachesEvent $event): void
+    {
+        if (!$event->element instanceof Asset || !$event->element->id) {
+            return;
+        }
+
+        $key = self::logoKey($event->element->id);
+        Craft::$app->getDb()->onAfterTransaction(static function() use ($key): void {
+            try {
+                Craft::$app->getCache()->delete($key);
+            } catch (\Throwable $e) {
+                Craft::warning($e->getMessage(), __METHOD__);
+            }
+        });
+    }
+
+    private static function logoKey(int $id): array
+    {
+        return [Craft::$app->id, ShortLinkManager::$plugin->id, 'qr-logo', $id];
+    }
+
+    private function logoGeneration(int $id): ?string
+    {
+        // Never publish a render from an uncommitted or repeatable-read snapshot.
+        if (Craft::$app->getDb()->getTransaction() !== null) {
+            return null;
+        }
+
+        try {
+            $cache = Craft::$app->getCache();
+            $key = self::logoKey($id);
+            $token = $cache->get($key);
+            if ($token === false) {
+                // Eviction must not resurrect bytes from an earlier generation.
+                $token = bin2hex(random_bytes(16));
+                $dependency = new TagDependency(['tags' => "element::$id"]);
+                if (!$cache->set($key, $token, 604800, $dependency)) {
+                    return null;
+                }
+            }
+
+            return is_string($token) && strlen($token) === 32 ? $token : null;
+        } catch (\Throwable $e) {
+            $this->logWarning('Failed to resolve QR logo generation', ['error' => $e->getMessage()]);
+            return null;
+        }
     }
 
     /**
@@ -90,6 +150,18 @@ class QrCodeService extends Component
         // Create cache key including new style parameters and logo
         $cacheKey = $this->_getCacheKey($url, $size, $color, $bgColor, $format, $margin, $errorCorrection, $moduleStyle, $eyeStyle, $eyeColor, $logoId, $logoSize);
 
+        // Keep one slot per render variant. Bind the bytes to the generation
+        // observed before rendering, even when an older writer finishes last.
+        $generation = null;
+        if ($usePersistentCache && $logoId && $format === self::FORMAT_PNG) {
+            $generation = $this->logoGeneration((int)$logoId);
+            $usePersistentCache = $generation !== null;
+            $site = Craft::$app->getSites()->getCurrentSite();
+            if (!$site->primary) {
+                $cacheKey .= ':site:' . $site->id;
+            }
+        }
+
         // Check the configured disposable cache (if caching is enabled).
         if ($usePersistentCache) {
             try {
@@ -98,14 +170,21 @@ class QrCodeService extends Component
                     $settings->qrCodeCacheDuration,
                 );
                 if ($cached->isHit() && is_string($cached->value)) {
-                    if ($this->isValidOutput($cached->value, $format)) {
-                        return $cached->value;
+                    $bytes = $cached->value;
+                    if ($generation !== null) {
+                        $png = substr($bytes, 32);
+                        $bytes = substr($bytes, 0, 32) === hash('sha256', $generation . $png, true) ? $png : null;
                     }
+                    if ($bytes !== null) {
+                        if ($this->isValidOutput($bytes, $format)) {
+                            return $bytes;
+                        }
 
-                    $this->logWarning('Ignored invalid cached QR code output', [
-                        'format' => $format,
-                        'cacheKey' => $cacheKey,
-                    ]);
+                        $this->logWarning('Ignored invalid cached QR code output', [
+                            'format' => $format,
+                            'cacheKey' => $cacheKey,
+                        ]);
+                    }
                 }
             } catch (\Throwable $e) {
                 $this->logWarning('Failed to read QR code cache', [
@@ -115,7 +194,7 @@ class QrCodeService extends Component
             }
         }
 
-        // Generate QR code
+        $failures = $this->overlayFailures;
         try {
             $qrCode = $this->_generateQrCode($url, $size, $color, $bgColor, $format, $margin, $errorCorrection, $moduleStyle, $eyeStyle, $eyeColor, $logoId, $logoSize);
         } catch (\Throwable $e) {
@@ -134,12 +213,12 @@ class QrCodeService extends Component
             throw new \RuntimeException('QR renderer returned invalid output.');
         }
 
-        // Cache the result (if caching enabled)
-        if ($usePersistentCache) {
+        // A missing Asset is cacheable. A transient copy or composition failure isn't.
+        if ($usePersistentCache && $failures === $this->overlayFailures) {
             try {
                 if (!ShortLinkManager::$plugin->cacheStorage->writeQrCode(
                     $cacheKey,
-                    $qrCode,
+                    $generation === null ? $qrCode : hash('sha256', $generation . $qrCode, true) . $qrCode,
                     $settings->qrCodeCacheDuration,
                 )) {
                     $this->logWarning('Failed to cache generated QR code', [
@@ -408,6 +487,7 @@ class QrCodeService extends Component
      */
     protected function _addLogoToQrCode(string $qrCodeData, string $logoId, int $qrSize, int $logoSizePercent): string
     {
+        $cacheable = false;
         $logoPath = null;
         $qrImage = null;
         $logoImage = null;
@@ -418,6 +498,7 @@ class QrCodeService extends Component
             // Get logo asset
             $logoAsset = $this->resolveLogoAsset($logoId);
             if (!$logoAsset) {
+                $cacheable = true;
                 $this->logWarning('QR logo asset was not found', ['logoId' => $logoId]);
                 return $qrCodeData;
             }
@@ -527,6 +608,7 @@ class QrCodeService extends Component
 
             // Convert back to binary data
             $result = $this->encodeLogoPng($qrImage);
+            $cacheable = $result !== false;
 
             return $result !== false ? $result : $qrCodeData;
         } catch (\Throwable $e) {
@@ -536,6 +618,9 @@ class QrCodeService extends Component
             ]);
             return $qrCodeData;
         } finally {
+            if (!$cacheable) {
+                $this->overlayFailures++;
+            }
             while (ob_get_level() > $bufferLevel) {
                 ob_end_clean();
             }
