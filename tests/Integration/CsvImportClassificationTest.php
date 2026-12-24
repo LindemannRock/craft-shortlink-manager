@@ -194,6 +194,37 @@ final class CsvImportClassificationTest extends TestCase
         });
     }
 
+    public function testManualCopiesRequireAUrlEvenWithIdentityAndAnUnmappedSwitch(): void
+    {
+        [$primary, $secondary] = $this->twoSites();
+        $permissions = ['shortLinkManager:importLinks', 'editSite:' . $primary->uid, 'editSite:' . $secondary->uid];
+        foreach (['enabled', ''] as $switch) {
+            $code = $this->importCode('copy');
+            $historical = $this->importCode('historical');
+            $mapping = ['code', 'destinationUrl', 'siteId', 'shortLinkType', 'elementId', 'elementType', $switch];
+            $missing = [$code, '', (string)$primary->id, 'manual', '14', 'entry', '1'];
+            $replacement = [$code, '/replacement', (string)$secondary->id, 'manual', '', 'entry', '1'];
+            $rows = [
+                $missing,
+                $replacement,
+                $replacement,
+                [$historical, '/previous', (string)$primary->id, 'manual', '14', 'entry', '1'],
+            ];
+            $result = $this->previewAndImport($mapping, $rows, $this->importFilename('copy'), $permissions);
+            $preview = $result['preview'];
+            self::assertSame(['totalRows' => 4, 'validRows' => 2, 'duplicates' => 1, 'errors' => 1], $preview['summary']);
+            self::assertSame('Missing required field: destinationUrl', $preview['errorRows'][0]['error']);
+            foreach ([$code => $secondary, $historical => $primary] as $slug => $site) {
+                $link = ShortLink::find()->slug($slug)->siteId($site->id)->one();
+                self::assertInstanceOf(ShortLink::class, $link);
+                self::assertNull($link->elementId);
+                self::assertNull($link->elementType);
+                self::assertSame($slug === $code ? '/replacement' : '/previous', $link->destinationUrl);
+                self::assertNull(ShortLink::find()->id($link->id)->siteId($site === $primary ? $secondary->id : $primary->id)->one());
+            }
+        }
+    }
+
     public function testOnlySuccessfullyImportedSitesCanBeEnabled(): void
     {
         [$primary, $secondary] = $this->twoSites();

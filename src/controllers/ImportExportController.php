@@ -127,7 +127,9 @@ class ImportExportController extends Controller
                 'code' => $shortLink->code,
                 'shortLinkType' => $shortLink->shortLinkType,
                 'linkType' => $shortLink->linkType,
-                'destinationUrl' => $shortLink->destinationUrl,
+                'destinationUrl' => $shortLink->shortLinkType === 'manual' && $shortLink->isDestinationDeleted()
+                    ? ''
+                    : $shortLink->destinationUrl,
                 'elementId' => $shortLink->elementId,
                 'elementType' => $shortLink->elementType,
                 'httpCode' => $shortLink->httpCode,

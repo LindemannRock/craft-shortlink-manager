@@ -387,6 +387,14 @@ Compare **Import History** with the valid rows in the preview. Duplicate and inv
 
 Earlier versions could count saved rows as failures after an interruption. Updating leaves past history entries unchanged.
 
+## Why is destinationUrl blank in my CSV?
+
+For a manual link, check whether the linked entry, category, asset or Commerce destination was deleted. The export keeps the row and its switches but leaves out the old address. Preview reports “Missing required field: destinationUrl” even if you leave `enabled` unmapped.
+
+Restore the destination and export again, or enter a working URL in `destinationUrl` for each affected site. Upload the revised file and check every site in preview. If you already imported another site under the same code, [edit the existing link](#why-is-my-imported-short-link-disabled-on-another-site) to add the missing destination.
+
+**Using an older CSV?** It may still contain a deleted page’s address. Open each destination on the receiving site and replace obsolete addresses before importing. Manual imports treat those addresses as custom URLs. A valid URL format alone cannot tell you whether the page still exists.
+
 ## Why is my imported short link disabled on another site?
 
 A destination can appear in the editor even when the link is disabled. Check that the CSV included a row for that site, then check **Import History** for failures. The site must be enabled in ShortLink Manager and you need Craft’s **Edit site** permission when you submit the import.

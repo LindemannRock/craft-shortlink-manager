@@ -11,11 +11,12 @@ declare(strict_types=1);
 namespace lindemannrock\shortlinkmanager\tests\Integration;
 
 use Craft;
-use craft\web\Request;
-use craft\web\Response;
-use lindemannrock\shortlinkmanager\controllers\ImportExportController;
+use craft\elements\Asset;
+use craft\fs\Local;
+use craft\helpers\FileHelper;
+use craft\models\Volume;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
-use lindemannrock\shortlinkmanager\ShortLinkManager;
+use lindemannrock\shortlinkmanager\tests\Support\ExportsShortLinks;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use PHPUnit\Framework\Attributes\TestWith;
 
@@ -24,6 +25,61 @@ use PHPUnit\Framework\Attributes\TestWith;
  */
 final class CsvExportTest extends TestCase
 {
+    use ExportsShortLinks;
+
+    public function testDeletedAssetKeepsDisabledPreferenceWithoutPublishingItsUrl(): void
+    {
+        $handle = 'csv' . bin2hex(random_bytes(5));
+        $path = Craft::getAlias('@webroot') . '/' . $handle;
+        $fs = new Local(['name' => $handle, 'handle' => $handle, 'path' => $path, 'hasUrls' => true, 'url' => 'https://example.org/files/']);
+        $volume = new Volume(['name' => $handle, 'handle' => $handle]);
+        $volume->setFsHandle($handle);
+        try {
+            self::assertTrue(Craft::$app->fs->saveFilesystem($fs));
+            self::assertTrue(Craft::$app->volumes->saveVolume($volume));
+            FileHelper::createDirectory($path);
+            $asset = new Asset();
+            $asset->setVolumeId($volume->id);
+            $asset->newFolderId = Craft::$app->assets->getRootFolderByVolumeId($volume->id)->id;
+            $asset->setFilename('guide.txt');
+            $asset->tempFilePath = $path . '/source.txt';
+            FileHelper::writeToFile($asset->tempFilePath, 'Guide');
+            $asset->setScenario(Asset::SCENARIO_CREATE);
+            self::assertTrue(Craft::$app->elements->saveElement($asset));
+            $this->trackElementForCleanup($asset->id);
+            $link = $this->shortLinks->createShortLink(['element' => $asset, 'enabled' => false]);
+            self::assertInstanceOf(ShortLink::class, $link);
+            $this->trackShortLinkForCleanup($link);
+            self::assertSame($asset->getUrl(), $this->exportRows()[$link->code][$link->siteId]['destinationUrl']);
+            $asset->keepFileOnDelete = true;
+            self::assertTrue(Craft::$app->elements->deleteElement($asset));
+            $row = $this->exportRows()[$link->code][$link->siteId];
+            self::assertSame('', $row['destinationUrl']);
+            self::assertSame('0', $row['enabled']);
+        } finally {
+            if ($volume->id) {
+                Craft::$app->volumes->deleteVolume($volume);
+            }
+            Craft::$app->fs->removeFilesystem($fs);
+            FileHelper::removeDirectory($path);
+        }
+    }
+
+    public function testExportIncludesOnlyTheEditorsSites(): void
+    {
+        $link = $this->seedShortLink();
+        $site = Craft::$app->sites->getAllSites()[1];
+        $editor = $this->createTestUser(self::MARKER);
+        self::assertTrue(Craft::$app->userPermissions->saveUserPermissions($editor->id, [
+            'accessCp',
+            'accessPlugin-shortlink-manager',
+            'shortLinkManager:manageImportExport',
+            'shortLinkManager:exportLinks',
+            'editSite:' . $site->uid,
+        ]));
+        self::assertSame([$site->id], array_keys($this->exportRows($editor)[$link->code]));
+    }
+
     #[TestWith([false])]
     #[TestWith([true])]
     public function testExportCombinesGlobalAndLocalizedSwitches(bool $global): void
@@ -77,36 +133,5 @@ final class CsvExportTest extends TestCase
             self::assertNotEmpty($row['postDate']);
             self::assertSame($link === $scheduled, $row['dateExpired'] === '');
         }
-    }
-
-    private function exportRows(): array
-    {
-        $this->actingAs(Craft::$app->getUsers()->getUserById(1));
-        $app = Craft::$app;
-        $request = $app->getRequest();
-        $response = $app->getResponse();
-        try {
-            $app->set('request', new class() extends Request {
-                public function getIsPost(): bool
-                {
-                    return true;
-                }
-            });
-            $app->set('response', new Response());
-            $csv = (new ImportExportController('import-export', ShortLinkManager::$plugin))->actionExport()->content;
-        } finally {
-            $app->set('request', $request);
-            $app->set('response', $response);
-        }
-
-        $lines = array_map('str_getcsv', explode("\n", rtrim($csv)));
-        $headers = array_shift($lines);
-        self::assertSame('enabled', $headers[7]);
-        $rows = [];
-        foreach ($lines as $line) {
-            $row = array_combine($headers, $line);
-            $rows[$row['code']][$row['siteId']] = $row;
-        }
-        return $rows;
     }
 }

@@ -34,6 +34,7 @@ use lindemannrock\shortlinkmanager\fields\ShortLinkField;
 use lindemannrock\shortlinkmanager\gql\resolvers\ShortLinkResolver;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\services\ServdStaticCacheService;
+use lindemannrock\shortlinkmanager\tests\Support\ExportsShortLinks;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use PHPUnit\Framework\Attributes\TestWith;
 use yii\base\Event;
@@ -45,6 +46,8 @@ use yii\base\Event;
  */
 final class LocalizedDestinationTest extends TestCase
 {
+    use ExportsShortLinks;
+
     #[TestWith([ShortLink::STATUS_ENABLED, false])]
     #[TestWith([ShortLink::STATUS_DISABLED, true])]
     #[TestWith([ShortLink::STATUS_EXPIRED, false])]
@@ -570,6 +573,11 @@ final class LocalizedDestinationTest extends TestCase
         self::assertTrue($this->shortLinks->saveShortLink($link));
         self::assertSame($french->destinationUrl, $this->shortLinks->getByCode($link->slug, 3)->destinationUrl);
         $this->assertLocalizedCopy($link, 3, $link->slug . '-1');
+
+        self::assertTrue(Craft::$app->elements->deleteElement($target));
+        $export = $this->exportRows()[$link->code];
+        self::assertSame('', $export[6]['destinationUrl']);
+        self::assertSame($french->destinationUrl, $export[3]['destinationUrl']);
     }
 
     private function createManualLink(ElementInterface $target): ShortLink
@@ -589,7 +597,9 @@ final class LocalizedDestinationTest extends TestCase
         $rows = (new Query())->from('{{%shortlinkmanager_content}}')
             ->where(['shortLinkId' => $link->id])->indexBy('siteId')->all();
         self::assertCount(8, $rows);
+        $export = $this->exportRows()[$link->code];
         foreach (Craft::$app->sites->getAllSiteIds() as $siteId) {
+            self::assertSame($rows[$siteId]['destinationUrl'], $export[$siteId]['destinationUrl']);
             $local = $target::find()->id($target->id)->siteId($siteId)->one();
             $expected = $local?->getUrl() ?? $target->getUrl();
             $fresh = $this->shortLinks->getByCode($link->slug, $siteId);
@@ -817,6 +827,44 @@ final class LocalizedDestinationTest extends TestCase
             }
             self::assertLessThanOrEqual(4, $queries);
         });
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testExportClearsOnlyDeletedManualDestinations(bool $hard): void
+    {
+        $this->withChannel(function(Entry $entry) use ($hard): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $manual = $this->createManualLink($owner);
+            $local = $this->shortLinks->getById($manual->id, 3);
+            $local->elementId = $local->elementType = null;
+            $local->destinationUrl = $owner->getUrl();
+            self::assertTrue($this->shortLinks->saveShortLink($local));
+            $auto = $this->shortLinks->createShortLink(['element' => $owner, 'shortLinkType' => 'auto']);
+            self::assertInstanceOf(ShortLink::class, $auto);
+            $this->trackShortLinkForCleanup($auto);
+            $before = $this->exportRows();
+            self::assertSame($owner->getUrl(), $before[$manual->code][1]['destinationUrl']);
+            self::assertTrue(Craft::$app->elements->deleteElement($owner, $hard));
+            $after = $this->exportRows();
+            foreach ([$manual, $auto] as $link) {
+                foreach ($before[$link->code] as $site => $row) {
+                    if ($link === $manual && $site !== 3) {
+                        $row['destinationUrl'] = '';
+                    }
+                    if ($hard) {
+                        $row['elementId'] = '';
+                    }
+                    self::assertSame($row, $after[$link->code][$site]);
+                }
+            }
+            if (!$hard) {
+                $trashed = Entry::find()->id($owner->id)->trashed(true)->status(null)->one();
+                self::assertTrue(Craft::$app->elements->restoreElement($trashed));
+                self::assertSame($before[$manual->code], $this->exportRows()[$manual->code]);
+            }
+        }, attachField: false);
     }
 
     #[TestWith([false])]
