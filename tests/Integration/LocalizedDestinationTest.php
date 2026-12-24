@@ -239,6 +239,103 @@ final class LocalizedDestinationTest extends TestCase
         }, 3, urlLessSite: 2);
     }
 
+    #[TestWith([1, 1])]
+    #[TestWith([1, 8])]
+    #[TestWith([6, 8])]
+    public function testEveryAutomaticCodeFollowsItsLocalOwner(int $origin, int $sites): void
+    {
+        $this->withChannel(function(Entry $entry) use ($origin): void {
+            $owner = $this->newOwner($entry, $origin);
+            $this->saveOwner($owner);
+            $field = $this->shortLinks->getByElement($owner);
+            self::assertInstanceOf(ShortLink::class, $field);
+            $extra = $this->shortLinks->createShortLink([
+                'element' => $owner,
+                'shortLinkType' => 'auto',
+                'code' => 'sl-test-extra',
+                'type' => 'vanity',
+            ]);
+            self::assertInstanceOf(ShortLink::class, $extra);
+            $this->trackShortLinkForCleanup($extra);
+            $this->assertLocalizedCopy($extra, $origin, 'sl-test-extra-1');
+            $winner = $this->shortLinks->getByElement($owner);
+            self::assertSame('sl-test-extra-1', $winner->slug);
+            $codes = [$field->slug, $extra->slug, $winner->slug];
+            foreach ($codes as $code) {
+                self::assertSame($owner->getUrl(), $this->shortLinks->getByCode($code, $origin)->destinationUrl);
+            }
+            $transaction = Craft::$app->db->beginTransaction();
+            try {
+                $owner->slug = 'temporary';
+                $this->saveOwner($owner, false);
+                foreach ($codes as $code) {
+                    self::assertSame($owner->getUrl(), $this->shortLinks->getByCode($code, $origin)->destinationUrl);
+                }
+            } finally {
+                $transaction->rollBack();
+            }
+            $owner = Entry::find()->id($owner->id)->siteId($origin)->one();
+            foreach ($codes as $code) {
+                self::assertSame($owner->getUrl(), $this->shortLinks->getByCode($code, $origin)->destinationUrl);
+            }
+            $owner->slug = 'moved';
+            $this->saveOwner($owner, false);
+            self::assertSame($winner->id, $this->shortLinks->getByElement($owner)->id);
+            foreach ($codes as $code) {
+                self::assertSame($owner->getUrl(), $this->shortLinks->getByCode($code, $origin)->destinationUrl);
+                self::assertSame($owner->getUrl(), ShortLink::find()->slug($code)->siteId($origin)->one()->destinationUrl);
+            }
+        }, $sites, false);
+    }
+
+    public function testQueuedOwnerSaveRetriesOnlyTheRejectedCode(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 6);
+            $this->saveOwner($owner);
+            $original = $this->shortLinks->getByElement($owner);
+            $extra = $this->shortLinks->createShortLink(['element' => $owner, 'shortLinkType' => 'auto']);
+            self::assertInstanceOf(ShortLink::class, $extra);
+            $this->trackShortLinkForCleanup($extra);
+            $reject = static function($event) use ($original): void {
+                if ($event->sender->id === $original->id) {
+                    $event->sender->addError('destinationUrl', 'Rejected by validator');
+                }
+            };
+            Event::on(ShortLink::class, ShortLink::EVENT_AFTER_VALIDATE, $reject);
+            try {
+                $owner->slug = 'retry';
+                $this->saveOwner($owner, false);
+            } finally {
+                Event::off(ShortLink::class, ShortLink::EVENT_AFTER_VALIDATE, $reject);
+            }
+            self::assertSame($original->destinationUrl, $this->shortLinks->getById($original->id, 6)->destinationUrl);
+            self::assertSame($owner->getUrl(), $this->shortLinks->getById($extra->id, 6)->destinationUrl);
+
+            $queue = Craft::$app->getQueue();
+            self::assertInstanceOf(\craft\queue\Queue::class, $queue);
+            $job = $queue->push(new \craft\queue\jobs\ResaveElements([
+                'elementType' => Entry::class,
+                'criteria' => ['id' => $owner->id, 'siteId' => 6, 'status' => null],
+            ]));
+            self::assertNotNull($job);
+            $saved = [];
+            $record = static function($event) use (&$saved): void {
+                $saved[] = $event->sender->id;
+            };
+            Event::on(ShortLink::class, ShortLink::EVENT_AFTER_SAVE, $record);
+            try {
+                self::assertTrue($queue->executeJob($job));
+                self::assertTrue($queue->isDone($job));
+            } finally {
+                Event::off(ShortLink::class, ShortLink::EVENT_AFTER_SAVE, $record);
+                $queue->release($job);
+            }
+            self::assertSame([$original->id], $saved);
+            self::assertSame($owner->getUrl(), $this->shortLinks->getById($original->id, 6)->destinationUrl);
+        }, 8, false);
+    }
+
     public function testManualSiteSelectionsSurviveResavingAndDuplication(): void
     {
         $this->withChannel(function(Entry $entry): void {
@@ -256,6 +353,13 @@ final class LocalizedDestinationTest extends TestCase
             $french->destinationUrl = 'https://example.test/fr/custom';
             self::assertTrue($this->shortLinks->saveShortLink($french));
             self::assertTrue($this->shortLinks->saveShortLink($link));
+            foreach ([3, 6] as $siteId) {
+                $translation = Entry::find()->id($first->id)->siteId($siteId)->one();
+                $translation->slug = 'unrelated-' . $siteId;
+                $this->saveOwner($translation, false);
+            }
+            $second->slug = 'attached';
+            $this->saveOwner($second, false);
             foreach ([1 => $first, 6 => $second, 3 => null] as $siteId => $target) {
                 $fresh = $this->shortLinks->getByCode($link->slug, $siteId);
                 self::assertSame($target?->id, $fresh->elementId);
@@ -297,6 +401,55 @@ final class LocalizedDestinationTest extends TestCase
 
     public function testManualCategoryStartsWithLocalUrlsAndKeepsFallbackWithoutAUrl(): void
     {
+        $this->withCategory(fn(Category $target) => $this->assertPickerDestinations($target));
+    }
+
+    public function testCategoryOwnerUpdatesAllStatusesAndRetriesRejectedLinks(): void
+    {
+        $this->withCategory(function(Category $target): void {
+            $links = [];
+            foreach (['enabled', 'disabled', 'expired', 'pending'] as $status) {
+                $link = $this->shortLinks->createShortLink([
+                    'element' => $target,
+                    'shortLinkType' => 'auto',
+                    'enabled' => $status !== 'disabled',
+                ]);
+                self::assertInstanceOf(ShortLink::class, $link);
+                $this->trackShortLinkForCleanup($link);
+                if ($status === 'expired' || $status === 'pending') {
+                    $link->postDate = new \DateTime($status === 'pending' ? '+1 day' : '-2 days');
+                    $link->dateExpired = $status === 'expired' ? new \DateTime('-1 day') : null;
+                    self::assertTrue($this->shortLinks->saveShortLink($link));
+                }
+                $links[$status] = $link->id;
+            }
+            self::assertSame($links['pending'], $this->shortLinks->getByElement($target)->id);
+            $fresh = static fn(int $id) => ShortLink::find()->id($id)->siteId($target->siteId)->status(null)->one();
+            $old = $target->getUrl();
+            $target->slug = 'oak';
+            $reject = static function($event) use ($links): void {
+                if ($event->sender->id === $links['pending']) {
+                    $event->sender->addError('destinationUrl', 'Rejected by validator');
+                }
+            };
+            Event::on(ShortLink::class, ShortLink::EVENT_AFTER_VALIDATE, $reject);
+            try {
+                self::assertTrue(Craft::$app->elements->saveElement($target, true, false));
+            } finally {
+                Event::off(ShortLink::class, ShortLink::EVENT_AFTER_VALIDATE, $reject);
+            }
+            self::assertSame($old, $fresh($links['pending'])->destinationUrl);
+            self::assertSame($target->getUrl(), $fresh($links['enabled'])->destinationUrl);
+            self::assertTrue(Craft::$app->elements->saveElement($target, true, false));
+            foreach ($links as $status => $id) {
+                self::assertSame($status, $fresh($id)->getStatus());
+                self::assertSame($target->getUrl(), $fresh($id)->destinationUrl);
+            }
+        });
+    }
+
+    private function withCategory(callable $test): void
+    {
         $name = 'trees' . bin2hex(random_bytes(5));
         $group = new CategoryGroup(['name' => $name, 'handle' => $name]);
         $group->setSiteSettings(array_map(static fn($site) => new CategoryGroup_SiteSettings([
@@ -310,7 +463,7 @@ final class LocalizedDestinationTest extends TestCase
             $target = new Category(['groupId' => $group->id, 'siteId' => 6, 'title' => 'Elm', 'slug' => 'elm']);
             self::assertTrue(Craft::$app->elements->saveElement($target));
             $this->trackElementForCleanup($target->id);
-            $this->assertPickerDestinations($target);
+            $test($target);
         } finally {
             if ($group->id) {
                 Craft::$app->categories->deleteGroup($group);
@@ -536,8 +689,13 @@ final class LocalizedDestinationTest extends TestCase
                     Event::off(ShortLinkContentRecord::class, ShortLinkContentRecord::EVENT_BEFORE_UPDATE, $write);
                     Event::off(Elements::class, Elements::EVENT_AFTER_SAVE_ELEMENT, $saved);
                 }
-                self::assertGreaterThan(0, $reads);
-                self::assertGreaterThan(0, $saves);
+                if ($action === 'create') {
+                    self::assertGreaterThan(0, $reads);
+                    self::assertGreaterThan(0, $saves);
+                } else {
+                    self::assertSame($action === 'slug' ? 1 : 0, $reads, $action);
+                    self::assertSame($action === 'slug' ? 1 : 0, $saves, $action);
+                }
                 self::assertLessThanOrEqual(3 * $sites, $reads, $action);
                 self::assertLessThanOrEqual(2 * $sites, $saves, $action);
                 if ($action !== 'create') {
@@ -673,6 +831,10 @@ final class LocalizedDestinationTest extends TestCase
 
             $first->setFieldValue($handle, 'sl-test-first');
             $this->saveOwner($first);
+            self::assertSame($first->getUrl(), $resolve($owners[0])['destinationUrl']);
+            $first->slug = 'current';
+            $this->saveOwner($first, false);
+            self::assertSame($first->getUrl(), $resolve($owners[0])['destinationUrl']);
             $original = $resolve($owners[0]);
             self::assertSame('sl-test-first', $original['code']);
 

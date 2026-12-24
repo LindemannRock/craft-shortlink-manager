@@ -146,41 +146,21 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
             'linkType' => $linkType,
         ]);
 
-        // If existing link, update it
+        // A foreign association still counts as an existing field link.
         if ($existingLink) {
-            // Only update destination URL (auto-synced from element)
-            // NEVER update code - it's managed in ShortLink Manager only
-            $existingLink->destinationUrl = $element->getUrl() ?? '';
-
-            ShortLinkManager::$plugin->shortLinks->saveShortLink($existingLink);
+            if ($url = $element->getUrl()) {
+                ShortLinkManager::$plugin->shortLinks->syncOwnerDestination($existingLink, $element, $url);
+            }
             return;
         }
 
-        // No existing shortlink found - create one
-
-        // For vanity links, code is required
         if ($linkType === 'vanity' && empty($code)) {
-            return; // Can't create vanity link without code
+            return;
         }
 
-        // For auto-generated, code will be empty - that's fine, it will be generated
-
-        // Check if code is already used (only for vanity links with code provided)
-        if (!empty($code)) {
-            $codeExists = ShortLinkManager::$plugin->shortLinks->getByCode($code);
-            if ($codeExists) {
-                // Check if it's linked to THIS element (shouldn't happen but handle it)
-                if ($codeExists->elementId == $element->id && $codeExists->siteId == $element->siteId) {
-                    // It's for this element, just update it
-                    $codeExists->destinationUrl = $element->getUrl() ?? '';
-                    ShortLinkManager::$plugin->shortLinks->saveShortLink($codeExists);
-                    return;
-                }
-
-                // Code used by different element/standalone - can't create
-                // Log warning but don't create
-                return;
-            }
+        // A code collision alone never establishes ownership.
+        if (!empty($code) && ShortLinkManager::$plugin->shortLinks->getByCode($code)) {
+            return;
         }
 
         // Create new shortlink

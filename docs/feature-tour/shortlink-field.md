@@ -29,25 +29,17 @@ When you add a ShortLink Field to a field layout, editors can see the short URL,
 
 ## How destination URL sync works
 
-When an element with the ShortLink Field is saved, the field's `afterElementSave` hook fires. If the element already has a short link attached, the plugin updates the destination URL to match the element's current URL.
+The field shows one short link. If you duplicate that link or import a copy under a new code, both codes can still point to the same entry. When you save the entry with a new URL, every automatic code attached to that entry follows the change on the saved site. The codes and their publication schedules stay the same.
 
-Sync runs for:
-- Elements with a URL (requires the element's site to have URLs enabled)
-- Canonical saves (not drafts, revisions, or propagation saves from Craft's multi-site sync)
+The field creates links on canonical saves for enabled sites with URLs. Saving a draft or revision does not create another code.
 
 For `linkType = 'vanity'`, a code must be set before the first save — the field will not create the link if no code is provided. For `linkType = 'code'`, the short code is auto-generated on first save.
 
-Sync only applies to `shortLinkType = 'auto'` links — links created and managed by the field. Standalone links you create manually in ShortLink Manager are not affected.
-
 ## Multi-site behavior
 
-The ShortLink Field is site-aware. When an element is saved:
+The code is shared across sites. Each translation has its own destination. Changing the Arabic slug can update several Arabic links while their English destinations stay the same.
 
-- The field creates or retrieves the short link for the current site
-- Each site has its own destination URL in the content table
-- The short code (slug) is shared across sites
-
-If you translate an entry to multiple sites, each site's short link points to that site's version of the entry.
+A [manual short link](shortlinks.md) also follows the element you picked on that site. If you switch its Arabic destination to a custom URL or choose a different entry, saving the original entry leaves that Arabic choice in place.
 
 ## Accessing field values in templates
 

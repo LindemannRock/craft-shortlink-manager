@@ -532,54 +532,70 @@ class ShortLinksService extends Component
      */
     public function onSaveElement(ElementInterface $element): void
     {
-        $shortLink = $this->getByElement($element);
+        $links = ShortLink::find()
+            ->elementId($element->id)
+            ->siteId($element->siteId)
+            ->status(null)
+            ->all();
 
-        $elementUrl = $element->getUrl();
-        if ($shortLink && $elementUrl && $elementUrl !== $shortLink->destinationUrl) {
-            $oldUrl = $shortLink->destinationUrl;
-            $shortLink->destinationUrl = $elementUrl;
+        if (!$links || !($url = $element->getUrl())) {
+            return;
+        }
 
-            // Maintenance can create a site variant without content. getByElement()
-            // still identifies the automatic owner through another site's row.
-            $automatic = $shortLink->shortLinkType === 'auto';
-            $bindOwner = $automatic && $shortLink->elementId === null && $shortLink->elementType === null;
-            if ($bindOwner) {
-                $shortLink->elementId = $element->id;
-                $shortLink->elementType = $element::class;
-            }
+        foreach ($links as $link) {
+            $this->syncOwnerDestination($link, $element, $url);
+        }
+    }
 
-            if ($automatic && ($element->propagating || $bindOwner)) {
-                // The owner variant just became available. Validate and save it in
-                // the enclosing transaction without propagating back to every site.
-                $oldSlug = $shortLink->slug;
-                $shortLink->attachBehavior('shortLinkOwnerUrlUpdate', \yii\base\Behavior::class);
-                try {
-                    if (!Craft::$app->elements->saveElement($shortLink, true, false)) {
-                        if ($shortLink->hasErrors()) {
-                            $this->logError('ShortLink validation failed', ['errors' => $shortLink->getErrors()]);
-                        }
-                        return;
-                    }
-                    if ($oldSlug && $oldSlug !== $shortLink->slug) {
-                        $this->handleSlugChange($oldSlug, $shortLink);
-                        ShortLinkManager::$plugin->servdStaticCache->purgeSlug($oldSlug);
-                    }
-                    $this->invalidateShortLinkCache($shortLink->id, $shortLink->slug);
-                } finally {
-                    $shortLink->detachBehavior('shortLinkOwnerUrlUpdate');
+    /**
+     * Update only the saved site. An association on another site can identify
+     * an automatic link after site expansion, but never a manual picker.
+     *
+     * @internal
+     * @since 5.31.0
+     */
+    public function syncOwnerDestination(ShortLink $shortLink, ElementInterface $element, string $elementUrl): void
+    {
+        $bindOwner = $shortLink->shortLinkType === 'auto' && $shortLink->elementId === null && $shortLink->elementType === null;
+        if (!$bindOwner && ($shortLink->elementId !== $element->id || $shortLink->elementType !== $element::class)) {
+            return;
+        }
+        if (!$bindOwner && $elementUrl === $shortLink->destinationUrl) {
+            return;
+        }
+
+        $oldUrl = $shortLink->destinationUrl;
+        $shortLink->destinationUrl = $elementUrl;
+        if ($bindOwner) {
+            $shortLink->elementId = $element->id;
+            $shortLink->elementType = $element::class;
+        }
+
+        $oldSlug = $shortLink->slug;
+        $shortLink->attachBehavior('shortLinkOwnerUrlUpdate', \yii\base\Behavior::class);
+        try {
+            if (!Craft::$app->elements->saveElement($shortLink, true, false)) {
+                if ($shortLink->hasErrors()) {
+                    $this->logError('ShortLink validation failed', ['errors' => $shortLink->getErrors()]);
                 }
-            } elseif (!$this->saveShortLink($shortLink)) {
                 return;
             }
-
-            $this->logDebug('Updated shortlink destination for element', [
-                'shortLinkId' => $shortLink->id,
-                'elementId' => $element->id,
-                'siteId' => $element->siteId ?? null,
-                'oldUrl' => $oldUrl,
-                'newUrl' => $shortLink->destinationUrl,
-            ]);
+            if ($oldSlug && $oldSlug !== $shortLink->slug) {
+                $this->handleSlugChange($oldSlug, $shortLink);
+                ShortLinkManager::$plugin->servdStaticCache->purgeSlug($oldSlug);
+            }
+            $this->invalidateShortLinkCache($shortLink->id, $shortLink->slug);
+        } finally {
+            $shortLink->detachBehavior('shortLinkOwnerUrlUpdate');
         }
+
+        $this->logDebug('Updated shortlink destination for element', [
+            'shortLinkId' => $shortLink->id,
+            'elementId' => $element->id,
+            'siteId' => $element->siteId ?? null,
+            'oldUrl' => $oldUrl,
+            'newUrl' => $shortLink->destinationUrl,
+        ]);
     }
 
     /**

@@ -116,7 +116,7 @@ To link to a Craft element, use the element picker in the edit screen. The desti
 
 When you choose an **Entry**, **Category**, **Product**, or **Variant**, each site starts with the local URL for that selection. The same code can send English visitors to `/news` and French visitors to `/fr/actualites` from the first click. If you choose a blue shirt, for example, the French link keeps the variant selection in the local product URL, such as `/fr/chemises?variant=42`.
 
-If the selection is missing on a site or has no URL there, that site keeps the destination from the site where you created the link. You can later choose a different destination on one site. Saving the link on another site leaves that choice in place.
+If the selection is missing on a site or has no URL there, that site keeps the destination from the site where you created the link. You can later choose a different destination on one site. Saving the link on another site leaves that choice in place. If you select **Custom URL** on the French site and enter a campaign address, later edits to the original entry leave that address alone. Pick the entry again on the French site to resume automatic updates.
 
 ## Bulk actions
 

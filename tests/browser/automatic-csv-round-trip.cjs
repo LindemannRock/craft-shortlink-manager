@@ -74,3 +74,45 @@ exports.copy = async (page, entryId, sites) => {
     }
     return rows;
 };
+
+// The caller owns a disposable two-site Story entry with a managed ShortLink
+// field, an admin page, a saved schema token and the localized slug change.
+exports.checkSharedOwner = async (page, {entryId, original, token, changeSlug}) => {
+    const copy = 'campaign-copy';
+    const confirmImport = dialog => dialog.type() === 'confirm' && /import/i.test(dialog.message())
+        ? dialog.accept()
+        : dialog.dismiss();
+    page.on('dialog', confirmImport);
+    try {
+        await importRows(page, [1, 2].map(site => [copy, 'auto', entryId, 'entry', 1, site]));
+    } finally {
+        page.off('dialog', confirmImport);
+    }
+
+    const destination = await changeSlug();
+    const response = await page.request.post('/ar/api', {
+        headers: {Authorization: 'Bearer ' + token},
+        data: {query: `{
+            entries(id: ${Number(entryId)}) { ... on story_Entry { managed { code destinationUrl } } }
+            shortlinkManagerShortlinks { id code destinationUrl }
+            original: shortlinkManagerResolveShortlink(code: ${JSON.stringify(original)}) { resolvedDestinationUrl }
+            copy: shortlinkManagerResolveShortlink(code: "${copy}") { resolvedDestinationUrl }
+        }`},
+    });
+    assert.equal(response.status(), 200);
+    const {data, errors} = await response.json();
+    assert.equal(errors, undefined);
+    assert.equal(data.entries[0].managed.code, copy);
+    assert.equal(data.entries[0].managed.destinationUrl, destination);
+    assert.equal(data.original.resolvedDestinationUrl, destination);
+    assert.equal(data.copy.resolvedDestinationUrl, destination);
+    for (const code of [original, copy]) {
+        const link = data.shortlinkManagerShortlinks.find(item => item.code === code);
+        assert.equal(link.destinationUrl, destination);
+        await page.goto(`/admin/shortlink-manager/shortlinks/${link.id}?site=ar`);
+        assert.equal(await page.locator('[name=destinationUrl]').inputValue(), destination);
+        const landing = await page.request.get('/ar/s/' + code);
+        assert.equal(landing.status(), 200);
+        assert.equal(landing.url(), destination);
+    }
+};

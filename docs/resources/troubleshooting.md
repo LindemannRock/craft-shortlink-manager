@@ -2,6 +2,16 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why does an older code still open the previous URL?
+
+Earlier versions could update just one of several codes attached to the same entry or category. Upgrading leaves existing destinations in place.
+
+1. Open the affected translation and check that its public URL works.
+2. Save that entry or category on the affected site. Check each distributed code, including copies made by CSV import or duplication. The field shows only one link.
+3. Follow each active code through to the final page. If your frontend stores GraphQL results, refresh them and check each code on the same site.
+
+For a manual link, open the short link on the affected site and check its destination type. An earlier save may have replaced a custom URL. If so, select **Custom URL**, enter the intended address from your campaign records and reopen the form to verify it. Saving the original entry cannot recover a lost custom address.
+
 ## Why does GraphQL return null or an empty list?
 
 If the [GraphQL queries](../developers/graphql.md) are missing from your schema, enable **Query ShortLink Manager data**. If they run but return `null` or `[]`, check which site the frontend requested and whether its token can read that site. For requests without a token, check the public schema.
