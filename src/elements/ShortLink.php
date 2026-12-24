@@ -94,6 +94,12 @@ class ShortLink extends Element
     public ?string $destinationUrl = null;
 
     /**
+     * @internal Populated alongside the localized destination.
+     * @since 5.31.0
+     */
+    public ?int $trashedDestinationId = null;
+
+    /**
      * @var string|null Expired redirect URL (translatable per site)
      */
     public ?string $expiredRedirectUrl = null;
@@ -1029,6 +1035,18 @@ class ShortLink extends Element
         }
 
         return $settings->buildPublicUrl($slug, $this->siteId);
+    }
+
+    /**
+     * @internal
+     * @since 5.31.0
+     */
+    public function isDestinationDeleted(): bool
+    {
+        // Permanent deletion nulls only the ID. Custom URL selection clears both fields.
+        return $this->elementId === null
+            ? $this->elementType !== null
+            : $this->elementId === $this->trashedDestinationId;
     }
 
     /**

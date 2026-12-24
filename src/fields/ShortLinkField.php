@@ -182,24 +182,6 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
     /**
      * @inheritdoc
      */
-    public function afterElementDelete(ElementInterface $element): void
-    {
-        parent::afterElementDelete($element);
-
-        if (!$element->getIsCanonical()) {
-            return;
-        }
-
-        // Delete associated shortlink
-        $shortLink = ShortLinkManager::$plugin->shortLinks->getByElement($element);
-        if ($shortLink) {
-            ShortLinkManager::$plugin->shortLinks->deleteShortLink($shortLink->id);
-        }
-    }
-
-    /**
-     * @inheritdoc
-     */
     public function __set($name, $value)
     {
         // Ignore deprecated properties that may still be in database

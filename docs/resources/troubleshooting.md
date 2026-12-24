@@ -2,6 +2,12 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why did my short link stop working after someone deleted an entry?
+
+Check the destination on the affected site. If it’s in Craft’s Trash, restore it or [choose a replacement](../feature-tour/shortlinks.md#what-if-someone-deletes-the-destination) for the manual link. After permanent deletion you’ll need a replacement. Test the original short URL on each site, including any QR codes already in print.
+
+Earlier versions could also move the short link itself to Trash. If the code is missing from the index, check Trash in ShortLink Manager and restore the link separately if it’s still there. Upgrading leaves previously trashed links in Trash. Verify each site’s destination and publication settings before sharing the code again.
+
 ## Why does an older code still open the previous URL?
 
 Earlier versions could update just one of several codes attached to the same entry or category. Upgrading leaves existing destinations in place.

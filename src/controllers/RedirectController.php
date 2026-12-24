@@ -314,6 +314,10 @@ class RedirectController extends Controller
 
     private function resolveDestinationUrl(ShortLink $shortLink): ?string
     {
+        if ($shortLink->isDestinationDeleted()) {
+            return null;
+        }
+
         $destinationUrl = $shortLink->destinationUrl;
 
         if (empty($destinationUrl) && $shortLink->elementId) {

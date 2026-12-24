@@ -90,7 +90,7 @@ final class ShortLinkFieldTest extends TestCase
         self::assertNull($this->shortLinks->getByCode($code, $element->siteId));
     }
 
-    public function testFieldDeletesAssociatedShortLinkWithElement(): void
+    public function testFieldPreservesAssociatedShortLinkWhenOwnershipIsAmbiguous(): void
     {
         $code = $this->fieldCode('delete');
         $field = new ShortLinkField([
@@ -105,7 +105,7 @@ final class ShortLinkFieldTest extends TestCase
 
         $field->afterElementDelete($element);
 
-        self::assertNull(ShortLink::find()->id($created->id)->siteId($element->siteId)->status(null)->one());
+        self::assertSame($code, $this->shortLinks->getById($created->id, $element->siteId)?->code);
     }
 
     public function testFieldGraphqlResolvesFieldManagedShortLinkObject(): void

@@ -606,16 +606,43 @@ class ShortLinksService extends Component
      */
     public function onDeleteElement(ElementInterface $element): void
     {
-        $shortLink = $this->getByElement($element);
+        // Neither an association nor the auto flag proves ownership.
+        $this->invalidateDestination($element);
+    }
 
-        if ($shortLink) {
-            $this->deleteShortLink($shortLink->id);
-
-            $this->logInfo('Deleted shortlink for element', [
-                'elementId' => $element->id,
-                'slug' => $shortLink->slug,
-            ]);
+    /**
+     * @internal
+     * @since 5.31.0
+     */
+    public function onRestoreElement(ElementInterface $element): void
+    {
+        $this->invalidateDestination($element);
+        if (!$element::hasUris() || !$element->getIsCanonical()) {
+            return;
         }
+
+        // Craft may assign a new URI on any site during restore. The event
+        // carries the original instance, so read the final translations together.
+        $links = ShortLink::find()->elementId($element->id)->siteId('*')->status(null)->all();
+        if (!$links) {
+            return;
+        }
+
+        $targets = $element::find()->id($element->id)->siteId('*')->status(null)->indexBy('siteId')->all();
+        foreach ($links as $link) {
+            $target = $targets[$link->siteId] ?? null;
+            if ($link->elementId === $element->id && $target && ($url = $target->getUrl())) {
+                $this->syncOwnerDestination($link, $target, $url);
+            }
+        }
+    }
+
+    private function invalidateDestination(ElementInterface $element): void
+    {
+        if ($this->fieldLinks !== null) {
+            $this->fieldLinks = new WeakMap();
+        }
+        ShortLinkManager::$plugin->servdStaticCache->purgeDestinationUrls($element->id);
     }
 
     /**

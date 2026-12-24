@@ -93,9 +93,26 @@ class ServdStaticCacheService extends Component
             return;
         }
 
-        $urls = [];
+        $this->purgeSlugs($this->eachSlug());
+    }
 
-        foreach ($this->eachSlug() as $slug) {
+    /**
+     * @internal
+     * @since 5.31.0
+     */
+    public function purgeDestinationUrls(int $elementId): void
+    {
+        if (!$this->isAvailable()) {
+            return;
+        }
+
+        $this->purgeSlugs($this->eachSlug($elementId));
+    }
+
+    private function purgeSlugs(iterable $slugs): void
+    {
+        $urls = [];
+        foreach ($slugs as $slug) {
             array_push($urls, ...$this->urlsForSlug($slug));
 
             while (count($urls) >= self::PURGE_URL_BATCH_SIZE) {
@@ -194,14 +211,19 @@ class ServdStaticCacheService extends Component
     /**
      * @return \Generator<string>
      */
-    private function eachSlug(): \Generator
+    private function eachSlug(?int $elementId = null): \Generator
     {
         $query = (new Query())
             ->select(['slug'])
             ->distinct()
-            ->from('{{%shortlinkmanager}}')
+            ->from('{{%shortlinkmanager}} m')
             ->where(['not', ['slug' => null]])
             ->orderBy(['slug' => SORT_ASC]);
+
+        if ($elementId !== null) {
+            $query->innerJoin('{{%shortlinkmanager_content}} c', '[[c.shortLinkId]] = [[m.id]]')
+                ->andWhere(['c.elementId' => $elementId]);
+        }
 
         foreach ($query->batch(500) as $rows) {
             $seen = [];

@@ -131,6 +131,8 @@ This query behaves like a real shortlink hit:
 - Disabled and pending shortlinks return `null`
 - Expired shortlinks return the shortlink data with `resolvedDestinationUrl` set to the expired redirect URL when one exists
 
+If the destination is in Trash or permanently deleted, an otherwise active code resolves to `null` without recording a hit. The list can still include that code with both `destinationUrl` and `resolvedDestinationUrl` set to `null`. Show your unavailable page and discard any cached destination for that site. Another site can still have a working destination for the same code.
+
 Because this query intentionally has hit-count and analytics side effects, ShortLink Manager disables Craft's GraphQL result cache for operations that include `shortlinkManagerResolveShortlink`.
 
 ### Arguments

@@ -847,20 +847,22 @@ class ShortLinkManager extends Plugin
             function(DeleteElementEvent $event) {
                 if ($event->element instanceof ShortLink) {
                     $this->servdStaticCache->purgeElement($event->element);
+                } else {
+                    // Hard deletion clears localized foreign keys before the after-delete event.
+                    $this->shortLinks->onDeleteElement($event->element);
                 }
             }
         );
 
-        // Listen for element deletions to delete associated shortlinks
         Event::on(
             Elements::class,
-            Elements::EVENT_AFTER_DELETE_ELEMENT,
+            Elements::EVENT_AFTER_RESTORE_ELEMENT,
             function(ElementEvent $event) {
                 if ($event->element instanceof ShortLink) {
-                    return;
+                    $this->servdStaticCache->purgeElement($event->element);
+                } else {
+                    $this->shortLinks->onRestoreElement($event->element);
                 }
-
-                $this->shortLinks->onDeleteElement($event->element);
             }
         );
     }

@@ -49,7 +49,9 @@ class ShortLinkResolver extends Resolver
         $destinationUrl = self::resolveDestinationUrl($shortLink);
 
         if ($shortLink->isExpired()) {
-            return self::toArray($shortLink, self::sanitizeNullableRedirectUrl($shortLink->expiredRedirectUrl));
+            $result = self::toArray($shortLink);
+            $result['resolvedDestinationUrl'] = self::sanitizeNullableRedirectUrl($shortLink->expiredRedirectUrl);
+            return $result;
         }
 
         if ($destinationUrl === null || $destinationUrl === '') {
@@ -146,6 +148,10 @@ class ShortLinkResolver extends Resolver
 
     private static function resolveDestinationUrl(ShortLink $shortLink): ?string
     {
+        if ($shortLink->isDestinationDeleted()) {
+            return null;
+        }
+
         $destinationUrl = $shortLink->destinationUrl;
 
         if (($destinationUrl === null || $destinationUrl === '') && $shortLink->elementId) {
@@ -232,6 +238,11 @@ class ShortLinkResolver extends Resolver
      */
     public static function toArray(ShortLink $shortLink, ?string $resolvedDestinationUrl = null): array
     {
+        if ($shortLink->elementId) {
+            Craft::$app->elements->collectCacheTags(['element::' . $shortLink->elementId]);
+        }
+        $deleted = $shortLink->isDestinationDeleted();
+
         return [
             'id' => $shortLink->id,
             'siteId' => $shortLink->siteId,
@@ -240,8 +251,8 @@ class ShortLinkResolver extends Resolver
             'slug' => $shortLink->slug,
             'linkType' => $shortLink->linkType,
             'shortLinkType' => $shortLink->shortLinkType,
-            'destinationUrl' => $shortLink->destinationUrl,
-            'resolvedDestinationUrl' => $resolvedDestinationUrl,
+            'destinationUrl' => $deleted ? null : $shortLink->destinationUrl,
+            'resolvedDestinationUrl' => $deleted ? null : $resolvedDestinationUrl,
             'expiredRedirectUrl' => $shortLink->expiredRedirectUrl,
             'expiredMessage' => $shortLink->expiredMessage,
             'url' => $shortLink->getUrl(),

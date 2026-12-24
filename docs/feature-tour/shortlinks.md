@@ -118,12 +118,20 @@ When you choose an **Entry**, **Category**, **Product**, or **Variant**, each si
 
 If the selection is missing on a site or has no URL there, that site keeps the destination from the site where you created the link. You can later choose a different destination on one site. Saving the link on another site leaves that choice in place. If you select **Custom URL** on the French site and enter a campaign address, later edits to the original entry leave that address alone. Pick the entry again on the French site to resume automatic updates.
 
+### What if someone deletes the destination?
+
+The short link stays in ShortLink Manager. Its code, schedule, site switches, QR settings and click history stay intact. On sites that pointed to the deleted item, an otherwise active link follows your [not-found settings](../get-started/configuration.md). Sites with another destination keep working.
+
+Restore the item from Craft’s Trash to use it again. To send visitors somewhere else, open the manual short link on the affected site, pick another item or select **Custom URL**, then save and test the original code. Restoring the old item leaves your replacement in place.
+
+After permanent deletion, choose a replacement on each affected site. You can keep using the printed QR code.
+
 ## Bulk actions
 
 From the element index, select links and use the action menu:
 
 - **Enable / Disable** — toggle active status
-- **Delete** — permanently delete selected links
+- **Delete** — move selected links to Trash across all sites
 - **Duplicate** — create a copy of each selected link with a unique code
 - **Set Folder** — move selected links into a chosen folder (replaces any existing folder assignment)
 - **Clear Folder** — remove the folder assignment from selected links

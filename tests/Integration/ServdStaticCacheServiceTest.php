@@ -176,7 +176,7 @@ final class ServdStaticCacheServiceTest extends TestCase
 
         self::assertIsString($source);
         self::assertStringContainsString('if (!$this->isAvailable())', $source);
-        self::assertStringContainsString('foreach ($this->eachSlug() as $slug)', $source);
+        self::assertStringContainsString('$this->purgeSlugs($this->eachSlug());', $source);
         self::assertStringContainsString('->batch(500)', $source);
         self::assertStringContainsString('PURGE_URL_BATCH_SIZE = 500', $source);
         self::assertStringNotContainsString('function allSlugs', $source);

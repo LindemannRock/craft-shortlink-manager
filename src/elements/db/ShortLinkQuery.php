@@ -375,9 +375,14 @@ class ShortLinkQuery extends ElementQuery
             '[[shortlinkmanager_content.shortLinkId]] = [[elements.id]] AND [[shortlinkmanager_content.siteId]] = [[elements_sites.siteId]]'
         );
 
-        // Select columns from both tables
-        // Note: elementId and elementType are now per-site (stored in content table)
+        // Trash is global. A missing site translation can still use the stored fallback.
+        $this->query->leftJoin(
+            '{{%elements}} trashedTarget',
+            '[[trashedTarget.id]] = [[shortlinkmanager_content.elementId]] AND [[trashedTarget.dateDeleted]] IS NOT NULL'
+        );
+
         $this->query->select([
+            'trashedDestinationId' => 'trashedTarget.id',
             'shortlinkmanager.code',
             'shortlinkmanager.slug',
             'shortlinkmanager.linkType',

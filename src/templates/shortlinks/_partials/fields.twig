@@ -137,7 +137,7 @@
 {% else %}
     {# MANUAL: Show destination type selector #}
     {% set destinationType = 'url' %}
-    {% if shortLink.elementId %}
+    {% if shortLink.elementType %}
         {% if shortLink.elementType ends with 'Entry' %}
             {% set destinationType = 'entry' %}
         {% elseif shortLink.elementType ends with 'Category' %}
@@ -180,7 +180,7 @@
             instructions: "Full URL (https://example.com) or path (/page)"|t('shortlink-manager'),
             id: 'destinationUrl',
             name: 'destinationUrl',
-            value: destinationType == 'url' ? (shortLink.destinationUrl ?? '') : '',
+            value: destinationType == 'url' and not shortLink.isDestinationDeleted() ? (shortLink.destinationUrl ?? '') : '',
             type: 'url',
             placeholder: 'https://example.com/your-page',
             required: destinationType == 'url',

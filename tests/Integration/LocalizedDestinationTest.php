@@ -33,6 +33,7 @@ use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\fields\ShortLinkField;
 use lindemannrock\shortlinkmanager\gql\resolvers\ShortLinkResolver;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
+use lindemannrock\shortlinkmanager\services\ServdStaticCacheService;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use PHPUnit\Framework\Attributes\TestWith;
 use yii\base\Event;
@@ -816,6 +817,109 @@ final class LocalizedDestinationTest extends TestCase
             }
             self::assertLessThanOrEqual(4, $queries);
         });
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testDeletingDestinationPreservesManualLinkAndReplacement(bool $field): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $manual = $this->createManualLink($owner);
+            $elements = Craft::$app->elements;
+            self::assertTrue($elements->deleteElement($owner));
+            $link = $this->shortLinks->getByCode($manual->code, 1);
+            self::assertInstanceOf(ShortLink::class, $link);
+            self::assertSame($owner->id, $link->elementId);
+            self::assertNull(ShortLinkResolver::toArray($link, $link->destinationUrl)['resolvedDestinationUrl']);
+
+            $other = $this->shortLinks->getById($manual->id, 3);
+            $other->elementId = $other->elementType = null;
+            $other->destinationUrl = 'https://example.test/replacement';
+            self::assertTrue($this->shortLinks->saveShortLink($other));
+            $trashed = Entry::find()->id($owner->id)->trashed(true)->status(null)->one();
+            self::assertTrue($elements->restoreElement($trashed));
+            $link = $this->shortLinks->getByCode($manual->code, 1);
+            self::assertSame($owner->getUrl(), ShortLinkResolver::toArray($link, $link->destinationUrl)['resolvedDestinationUrl']);
+            self::assertTrue($elements->deleteElement(Entry::find()->id($owner->id)->one(), true));
+            $link = $this->shortLinks->getByCode($manual->code, 1);
+            self::assertInstanceOf(ShortLink::class, $link);
+            self::assertNull($link->elementId);
+            self::assertNull(ShortLinkResolver::toArray($link, $link->destinationUrl)['destinationUrl']);
+            self::assertSame($other->destinationUrl, $this->shortLinks->getById($manual->id, 3)->destinationUrl);
+            self::assertTrue($this->shortLinks->deleteShortLink($manual->id));
+            self::assertNull($this->shortLinks->getByCode($manual->code, 3));
+        }, attachField: $field);
+    }
+
+    public function testRestoreFollowsReassignedUrisAndKeepsIndependentSites(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $manual = $this->createManualLink($owner);
+            $elements = Craft::$app->elements;
+            self::assertTrue($elements->deleteElement($owner));
+
+            $replacement = $this->newOwner($entry, 1);
+            $this->saveOwner($replacement);
+            self::assertSame($owner->getUrl(), $replacement->getUrl());
+            $other = $this->shortLinks->getById($manual->id, 3);
+            $other->elementId = $replacement->id;
+            $other->destinationUrl = Entry::find()->id($replacement->id)->siteId(3)->one()->getUrl();
+            self::assertTrue($this->shortLinks->saveShortLink($other));
+            self::assertTrue($elements->restoreElement(Entry::find()->id($owner->id)->trashed(true)->status(null)->one()));
+            foreach ([1, 3, 8] as $siteId) {
+                $target = $siteId === 3 ? $replacement : $owner;
+                $link = $this->shortLinks->getById($manual->id, $siteId);
+                self::assertSame($target->id, $link->elementId);
+                self::assertSame(Entry::find()->id($target->id)->siteId($siteId)->one()->getUrl(), $link->destinationUrl);
+            }
+            self::assertNotSame($replacement->getUrl(), $this->shortLinks->getById($manual->id, 1)->destinationUrl);
+        }, attachField: false);
+    }
+
+    public function testDestinationPurgeCoversEveryCodeAndRollbackAllowsRetry(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $manual = $this->createManualLink($owner);
+            $auto = $this->shortLinks->createShortLink(['element' => $owner, 'shortLinkType' => 'auto']);
+            $this->trackShortLinkForCleanup($auto);
+            $cache = new class() extends ServdStaticCacheService {
+                public array $urls = [];
+
+                public function isAvailable(): bool
+                {
+                    return true;
+                }
+
+                public function purgeUrls(array $urls): void
+                {
+                    array_push($this->urls, ...$urls);
+                }
+            };
+            $this->swapPluginComponent('shortlink-manager', 'servdStaticCache', $cache);
+            $expected = array_merge($cache->urlsForElement($manual), $cache->urlsForElement($auto));
+            self::assertNotEmpty($expected);
+            $transaction = Craft::$app->db->beginTransaction();
+            try {
+                self::assertTrue(Craft::$app->elements->deleteElement($owner));
+                self::assertEqualsCanonicalizing($expected, $cache->urls);
+                self::assertTrue($this->shortLinks->getById($manual->id, 1)->isDestinationDeleted());
+            } finally {
+                $transaction->rollBack();
+            }
+            $cache->urls = [];
+            self::assertFalse($this->shortLinks->getById($manual->id, 1)->isDestinationDeleted());
+            self::assertTrue(Craft::$app->elements->deleteElement(Entry::find()->id($owner->id)->one(), true));
+            self::assertEqualsCanonicalizing($expected, $cache->urls);
+            foreach ([$manual, $auto] as $link) {
+                self::assertTrue($this->shortLinks->getById($link->id, 1)->isDestinationDeleted());
+            }
+        }, size: 1, attachField: false);
     }
 
     public function testFieldMatchesAcrossSitesAndRefreshesAfterChanges(): void

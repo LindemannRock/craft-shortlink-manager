@@ -31,6 +31,8 @@ When you add a ShortLink Field to a field layout, editors can see the short URL,
 
 The field shows one short link. If you duplicate that link or import a copy under a new code, both codes can still point to the same entry. When you save the entry with a new URL, every automatic code attached to that entry follows the change on the saved site. The codes and their publication schedules stay the same.
 
+Trashing the item leaves its short links in place, including links created by the field. Visitors follow the site’s not-found settings until you restore the item. To retire a code, disable or delete the short link separately in ShortLink Manager.
+
 The field creates links on canonical saves for enabled sites with URLs. Saving a draft or revision does not create another code.
 
 For `linkType = 'vanity'`, a code must be set before the first save — the field will not create the link if no code is provided. For `linkType = 'code'`, the short code is auto-generated on first save.
