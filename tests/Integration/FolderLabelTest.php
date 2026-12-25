@@ -75,7 +75,10 @@ final class FolderLabelTest extends TestCase
             }
             $render = function() use ($query, $consumer, $links) {
                 if ($consumer === 'csv') {
-                    $rows = array_map('str_getcsv', explode("\n", rtrim($this->export())));
+                    $rows = array_map(
+                        static fn(string $line): array => str_getcsv($line, escape: '\\'),
+                        explode("\n", rtrim($this->export())),
+                    );
                     $headers = array_shift($rows);
                     self::assertSame('folder', $headers[10]);
                     $values = array_column($rows, 10, 0);

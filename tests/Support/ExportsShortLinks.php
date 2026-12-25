@@ -46,7 +46,10 @@ trait ExportsShortLinks
             $app->sites->refreshSites();
         }
 
-        $lines = array_map('str_getcsv', explode("\n", rtrim($csv)));
+        $lines = array_map(
+            static fn(string $line): array => str_getcsv($line, escape: '\\'),
+            explode("\n", rtrim($csv)),
+        );
         $headers = array_shift($lines);
         self::assertSame('enabled', $headers[7]);
         $rows = [];
