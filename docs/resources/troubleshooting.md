@@ -2,6 +2,10 @@
 
 Solutions to common ShortLink Manager issues.
 
+## Why did Excel change a short code?
+
+Compare the code with the original short link. Older exports could turn `1E5` into `100000`. Update the plugin and its LindemannRock Base dependency together, then download a fresh Excel file. Older workbooks cannot recover the original text. If Excel export rejects a value it cannot preserve, use JSON if enabled.
+
 ## Why did my short link stop working after someone deleted an entry?
 
 Check the destination on the affected site. If it’s in Craft’s Trash, restore it or [choose a replacement](../feature-tour/shortlinks.md#what-if-someone-deletes-the-destination) for the manual link. After permanent deletion you’ll need a replacement. Test the original short URL on each site, including any QR codes already in print.

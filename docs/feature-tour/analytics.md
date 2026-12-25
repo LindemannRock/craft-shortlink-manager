@@ -43,6 +43,8 @@ Shown only when geolocation is enabled (`enableGeoDetection`):
 
 Analytics can be exported to CSV, Excel, or JSON from the export button (requires `shortLinkManager:exportAnalytics` permission). Exports include device brand/model, browser version and engine, detected language, traffic type, system-agent flag, bot flag, bot name, bot category, and bot producer when those values are available.
 
+Excel stores short codes and browser and OS versions as text. You can match a code like `1E5` to the original link and distinguish version `12.10` from `12.1`.
+
 ## What gets tracked
 
 Every click records:
