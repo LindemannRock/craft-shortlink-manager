@@ -120,6 +120,10 @@ final class GraphqlShortLinkTest extends TestCase
         self::assertNotEmpty($analytics['metadata']);
         $metadata = $this->decodeAnalyticsMetadata($analytics['metadata']);
         self::assertSame(['source' => 'graphql'], $metadata);
+
+        $rows = $this->analytics->getExportData($link->id, 'today', $site->id);
+        self::assertSame(['GraphQL'], array_column($rows, 'source'));
+        self::assertSame($analytics['destinationUrl'], $rows[0]['destinationUrl']);
     }
 
     public function testResolveQueryMergesQueryStringWhenEnabled(): void

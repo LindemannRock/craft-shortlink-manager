@@ -143,6 +143,8 @@
                                             {% endif %}
                                             {% if source == 'qr' %}
                                                 {{ "QR"|t('shortlink-manager') }}
+                                            {% elseif source == 'graphql' %}
+                                                {{ "GraphQL"|t('shortlink-manager') }}
                                             {% else %}
                                                 {{ "Direct"|t('shortlink-manager') }}
                                             {% endif %}

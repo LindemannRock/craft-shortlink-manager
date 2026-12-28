@@ -154,8 +154,11 @@ class AnalyticsExportService
             $source = 'Direct';
             if (!empty($row['metadata'])) {
                 $metadata = json_decode($row['metadata'], true);
-                $sourceValue = $metadata['source'] ?? 'direct';
-                $source = $sourceValue === 'qr' ? 'QR' : 'Direct';
+                $source = match ($metadata['source'] ?? null) {
+                    'qr' => 'QR',
+                    'graphql' => 'GraphQL',
+                    default => 'Direct',
+                };
             }
 
             $record = [

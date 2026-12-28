@@ -324,7 +324,12 @@
                 var c = clicks[i];
                 var dest = c.destinationUrl || '';
                 var destDisplay = dest.length > 30 ? dest.substring(0, 30) + '...' : dest;
-                var sourceLabel = c.source === 'qr' ? (strings.sourceQr || 'QR') : (strings.sourceDirect || 'Direct');
+                var sourceLabel = strings.sourceDirect || 'Direct';
+                if (c.source === 'qr') {
+                    sourceLabel = strings.sourceQr || 'QR';
+                } else if (c.source === 'graphql') {
+                    sourceLabel = strings.sourceGraphql || 'GraphQL';
+                }
 
                 html += '<tr>';
                 html += '<td style="white-space:nowrap">' + esc(c.dateFormatted || '\u2014') + '</td>';

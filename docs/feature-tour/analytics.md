@@ -22,6 +22,8 @@ Go to **ShortLink Manager → Analytics**. Across the top sits a row of summary 
 - **Top ShortLinks (Top 20)** — most-clicked links in the range (disabled links are excluded, even if they recorded clicks while enabled)
 - **Interactions (Last 20)** — the most recent individual clicks
 
+Check **Source** in the recent interactions table, on a link’s **Analytics** tab, or in an analytics export. **GraphQL** means an app resolved the code through the [resolve query](../developers/graphql.md). **QR** means the visit came through a QR link. **Direct** covers ordinary visits and records with a missing or unrecognized source.
+
 ### Traffic & Devices
 
 - **Device Types** — Desktop / Tablet / Mobile split

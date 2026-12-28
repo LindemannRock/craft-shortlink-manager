@@ -613,6 +613,7 @@ return [
     'Device' => 'デバイス',
     'Location' => '場所',
     'QR' => 'QR',
+    'GraphQL' => 'GraphQL',
     'Direct' => 'ダイレクト',
 
     // Taxonomy

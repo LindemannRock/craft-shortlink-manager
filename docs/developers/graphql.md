@@ -125,7 +125,7 @@ When a shortlink matches, the requested fields are returned:
 This query behaves like a real shortlink hit:
 
 - Successful redirects increment `hits`
-- Successful redirects record analytics with `source = graphql` when analytics is enabled
+- When tracking is enabled for the plugin and the link, a successful resolution records `source = graphql`. Look for **GraphQL** in the **Source** column of [recent interactions and analytics exports](../feature-tour/analytics.md#overview).
 - `queryString` is merged into `resolvedDestinationUrl` only when the shortlink or global setting passes query parameters
 - `src`, `debug`, and `p` are removed from the passed query string before merging
 - Disabled and pending shortlinks return `null`

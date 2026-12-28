@@ -70,6 +70,7 @@ final class ClickTrackingTest extends TestCase
 
         $exportRows = $this->analytics->getExportData($link->id, 'today', $link->siteId);
         $this->assertCount(1, $exportRows);
+        $this->assertSame('QR', $exportRows[0]['source']);
         $this->assertSame('No', $exportRows[0]['isRobot']);
         $this->assertArrayHasKey('browserEngine', $exportRows[0]);
         $this->assertArrayHasKey('language', $exportRows[0]);

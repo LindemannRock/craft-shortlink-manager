@@ -613,6 +613,7 @@ return [
     'Device' => 'Enhed',
     'Location' => 'Placering',
     'QR' => 'QR',
+    'GraphQL' => 'GraphQL',
     'Direct' => 'Direkte',
 
     // Taxonomy

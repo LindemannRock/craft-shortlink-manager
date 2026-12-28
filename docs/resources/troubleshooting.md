@@ -36,6 +36,12 @@ Earlier versions could update just one of several codes attached to the same ent
 
 For a manual link, open the short link on the affected site and check its destination type. An earlier save may have replaced a custom URL. If so, select **Custom URL**, enter the intended address from your campaign records and reopen the form to verify it. Saving the original entry cannot recover a lost custom address.
 
+## Why does a GraphQL visit show as Direct?
+
+Check that the app called `shortlinkManagerResolveShortlink` with tracking enabled. Listing links does not record a visit. Opening the short URL separately can record a Direct visit.
+
+Earlier versions displayed tracked GraphQL resolutions as Direct even though they saved the source. Update ShortLink Manager, reopen **Analytics** and download a fresh export for the same site and date range. Retained visits with the saved GraphQL source now show **GraphQL**. Existing downloads stay unchanged.
+
 ## Why does GraphQL return null or an empty list?
 
 If the [GraphQL queries](../developers/graphql.md) are missing from your schema, enable **Query ShortLink Manager data**. If they run but return `null` or `[]`, check which site the frontend requested and whether its token can read that site. For requests without a token, check the public schema.
