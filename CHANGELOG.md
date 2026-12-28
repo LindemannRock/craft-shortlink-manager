@@ -1,5 +1,64 @@
 # Changelog
 
+## [5.31.0](https://github.com/LindemannRock/craft-shortlink-manager/compare/v5.30.1...v5.31.0) - 2026-12-28
+
+
+### Added
+
+* **integrations:** add bulk validation for native ShortLink references ([ee58811](https://github.com/LindemannRock/craft-shortlink-manager/commit/ee5881105e3f34c6638bb1e6c4ac6639f8e89596))
+
+
+### Fixed
+
+* **analytics:** label GraphQL visits in reports and exports ([387cb15](https://github.com/LindemannRock/craft-shortlink-manager/commit/387cb156f5d91895ddc370fc910410191971a3c2))
+* **analytics:** preserve short codes and versions in Excel exports ([079cb77](https://github.com/LindemannRock/craft-shortlink-manager/commit/079cb7728f069a1c78536b97cfb58d7f3bb2db28))
+* **cp:** display Norwegian Bokmål for Craft accounts ([f11dfc0](https://github.com/LindemannRock/craft-shortlink-manager/commit/f11dfc0d0fd3a9f7f535f1704fe897449cea1f7a))
+* **cp:** keep new ShortLinks disabled on sites the creator cannot edit ([0edd874](https://github.com/LindemannRock/craft-shortlink-manager/commit/0edd874c732f8d502faf5c474be9b07908419ec9))
+* **cp:** preserve header action order on narrow screens ([039797a](https://github.com/LindemannRock/craft-shortlink-manager/commit/039797aa833e11d2db6d504fae0aa6d875bc04bc))
+* **cp:** prevent overlapping footers in link and QR logo pickers ([1dfc14b](https://github.com/LindemannRock/craft-shortlink-manager/commit/1dfc14b16ac4aa06da835bdb1d4042cf2d8c5cd4))
+* **cp:** submit the rendered site when saving ShortLinks ([96d3afb](https://github.com/LindemannRock/craft-shortlink-manager/commit/96d3afb4149b608672cde43decde4ffe02df45e5))
+* **deps:** require Base 5.44.0 and Logging Library 5.21.4 ([0eb8dd1](https://github.com/LindemannRock/craft-shortlink-manager/commit/0eb8dd137c08f14d556965e05898ac9e8ad5280f))
+* **deps:** require Craft 5.12.7, Base 5.43.0 and Logging Library 5.21.3 ([eede834](https://github.com/LindemannRock/craft-shortlink-manager/commit/eede834fba353278d29dc347c1de80821c5ac81c))
+* **elements:** invalidate native Link cache entries after ShortLink edits ([f947867](https://github.com/LindemannRock/craft-shortlink-manager/commit/f9478673102e44accf8edaa2e0fbef55b27df2db))
+* **elements:** keep existing manual short links disabled on newly added sites ([2b9835a](https://github.com/LindemannRock/craft-shortlink-manager/commit/2b9835a911c8c44b0688b4c6a1cefe8d69a5e6d4))
+* **elements:** keep interaction counts current in native indexes ([da3f027](https://github.com/LindemannRock/craft-shortlink-manager/commit/da3f027b2b66e2d70c761d375b295d23f96dba03))
+* **elements:** localize category and Commerce destinations on initial propagation ([7e6b494](https://github.com/LindemannRock/craft-shortlink-manager/commit/7e6b49436d7a248791f17aeac8ce317c3558c7b8))
+* **elements:** localize manual Entry destinations on initial propagation ([671582f](https://github.com/LindemannRock/craft-shortlink-manager/commit/671582f7e84f9ce84f349673166843dacdf9769d))
+* **elements:** preserve duplicate author and post date across sites ([54da8a6](https://github.com/LindemannRock/craft-shortlink-manager/commit/54da8a62e4de4a285ba42ccaf7057eebc079f9c6))
+* **elements:** preserve shared slug across duplicated site variants ([20913f5](https://github.com/LindemannRock/craft-shortlink-manager/commit/20913f519521c7c5cbcb8977be87f653adcec862))
+* **elements:** stabilize ShortLink pagination for tied post dates ([d3caf14](https://github.com/LindemannRock/craft-shortlink-manager/commit/d3caf14ae61a07761210e754b570f12548f73057))
+* **gql:** respect schema site access and reject invalid ShortLink site IDs ([15bddec](https://github.com/LindemannRock/craft-shortlink-manager/commit/15bddec5342f4e3cec4f6af0d1564f5c7bded176))
+* **import-export:** count interrupted CSV rows once and report uncertain saves ([363c82e](https://github.com/LindemannRock/craft-shortlink-manager/commit/363c82e779eeb23f5aff2934086213fdb2b142ef))
+* **import-export:** keep omitted sites disabled on ShortLink imports ([ad8c2be](https://github.com/LindemannRock/craft-shortlink-manager/commit/ad8c2be5878657c6c3115ea116acf8804b646f7e))
+* **import-export:** omit deleted manual destinations from CSV URL cells ([4a77ed9](https://github.com/LindemannRock/craft-shortlink-manager/commit/4a77ed93bfe0717538dcdbeb0d07ac4b4bab01d7))
+* **import-export:** preserve global disablement in ShortLink CSV exports ([4f056ce](https://github.com/LindemannRock/craft-shortlink-manager/commit/4f056ce368af8beaaac12cf7acb23993fa860a9e))
+* **import-export:** validate CSV site IDs and show resolved sites in preview ([2f1fc37](https://github.com/LindemannRock/craft-shortlink-manager/commit/2f1fc37dba08ed85103688e0326e4522a83dbda5))
+* **integrations:** limit the native Link picker to active ShortLinks on the selected site ([4b45229](https://github.com/LindemannRock/craft-shortlink-manager/commit/4b452293e0e1415e56015264e0b3c400c58398b2))
+* **integrations:** prevent overlapping footers in the native Link picker ([81aa831](https://github.com/LindemannRock/craft-shortlink-manager/commit/81aa83125fbb680f1a0894dc7540eadf9209c6bc))
+* **qr-code:** replace stale artwork when logo assets change ([885d71c](https://github.com/LindemannRock/craft-shortlink-manager/commit/885d71cd367d2fdba62361078afcdc635444598c))
+* **redirects:** resolve live destinations on the requested site ([b656d92](https://github.com/LindemannRock/craft-shortlink-manager/commit/b656d92b951b951db48a34ba0f04cbd9d2e8abda))
+* **shortlinks:** honor global and site enablement during saves and delivery ([c5e8d19](https://github.com/LindemannRock/craft-shortlink-manager/commit/c5e8d19d10bf639d46a7bed8612e904038a13f04))
+* **shortlinks:** limit bulk reopening to the selected site ([46b2abf](https://github.com/LindemannRock/craft-shortlink-manager/commit/46b2abf1a9665f61fda19637e9dc5311d9468804))
+* **shortlinks:** preserve concurrent global changes during bulk Disable ([1d45657](https://github.com/LindemannRock/craft-shortlink-manager/commit/1d45657f14a9bd99321234b4e3124c068c0ac285))
+* **shortlinks:** preserve short links when destinations are deleted ([6ebae4a](https://github.com/LindemannRock/craft-shortlink-manager/commit/6ebae4aae635dacd01c43d9112eccae54b459e66))
+* **shortlinks:** reopen globally disabled links only on the selected site ([4761f8f](https://github.com/LindemannRock/craft-shortlink-manager/commit/4761f8fdfd264fcb662aeb684b6795968fafa2d6))
+* **shortlinks:** save automatic owner details with newly available site URLs ([c27b081](https://github.com/LindemannRock/craft-shortlink-manager/commit/c27b08129751a68bf7148ffa3da6bdd82fde47ae))
+* **shortlinks:** start new manual site variants disabled during resaves ([0777489](https://github.com/LindemannRock/craft-shortlink-manager/commit/0777489bfd03984c70a196af6dde45a198e6300c))
+* **shortlinks:** sync all owner codes and preserve local URL overrides ([472cead](https://github.com/LindemannRock/craft-shortlink-manager/commit/472cead47d06d058febc59104beaaf2396f14285))
+* **shortlinks:** use the current site for standalone link creation ([db894aa](https://github.com/LindemannRock/craft-shortlink-manager/commit/db894aaefe9ff503ad2bbbf9c422eb7845f6a378))
+
+
+### Changed
+
+* **cache:** skip purge URL construction when Servd is unavailable ([6b07d58](https://github.com/LindemannRock/craft-shortlink-manager/commit/6b07d58cabf653ed10c6963c501f8e4870c2439a))
+* **elements:** batch explicitly requested ShortLink authors ([ec279fa](https://github.com/LindemannRock/craft-shortlink-manager/commit/ec279fab33f671e21dec92197dce64e5ac1f0b96))
+* **elements:** batch localized content lookups for partial ShortLink queries ([d9888af](https://github.com/LindemannRock/craft-shortlink-manager/commit/d9888af31fd590107e03aabdb53b519679ac5774))
+* **elements:** streamline multisite synchronization and preserve localized destinations ([4235f87](https://github.com/LindemannRock/craft-shortlink-manager/commit/4235f872c635c73a8778c1fee216d63e79c5b1aa))
+* **fields:** batch ShortLink lookups for GraphQL and field previews ([6f6d72a](https://github.com/LindemannRock/craft-shortlink-manager/commit/6f6d72a851951543997bb4c18c00fcb77a10b3fa))
+* **integrations:** avoid element hydration during native link validation ([036d18b](https://github.com/LindemannRock/craft-shortlink-manager/commit/036d18be345385842675637829fffda7021d0499))
+* **shortlinks:** batch bulk tag relationship updates ([ad24679](https://github.com/LindemannRock/craft-shortlink-manager/commit/ad24679f8fde0d6bf7a289370c6f5100d57792b8))
+* **shortlinks:** batch folder lookups for indexes and CSV exports ([f14870c](https://github.com/LindemannRock/craft-shortlink-manager/commit/f14870c4d19564875f7b2f863759f2ccda5a2ab5))
+
 ## [5.30.1](https://github.com/LindemannRock/craft-shortlink-manager/compare/v5.30.0...v5.30.1) - 2026-12-11
 
 
