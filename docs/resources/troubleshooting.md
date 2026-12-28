@@ -96,9 +96,11 @@ Updating the plugin leaves existing rows unchanged. For an affected link, open t
 
 ## Why does a manual short link work on the original site but send visitors to the fallback on a new site?
 
-Select the new site in **ShortLink Manager** and open the link. If Craft created the copy during a maintenance resave, the destination can be blank. New copies created this way start disabled. Older copies may still show **Enabled** even with a blank destination. Updating the plugin leaves those copies unchanged.
+Select the new site in **ShortLink Manager** and open the link. A new copy of an existing manual link starts disabled, even if you see a URL from another site. If Craft created the copy during a maintenance resave, the destination can be blank.
 
-Enter the URL or select the destination for this site, turn on **Enabled** and save. Reopen the link to check the destination and [publication dates](../feature-tour/shortlinks.md#link-statuses), then test the short URL on the new site.
+Check or replace the destination, turn on **Enabled** and save. Check the [publication dates](../feature-tour/shortlinks.md#link-statuses), then test the short URL on the new site.
+
+Updating the plugin leaves existing copies unchanged. If you added sites before updating, review their switches and destinations. An older copy may already be live with another site’s URL or have **Enabled** on with no destination.
 
 ## Why did my short link resume on only one site?
 

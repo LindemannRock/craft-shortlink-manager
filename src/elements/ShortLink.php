@@ -327,8 +327,8 @@ class ShortLink extends Element
             return [
                 'siteId' => $siteId,
                 'propagateAll' => false,
-                // Resaves skip localized content writes. A new manual site has no destination yet.
-                'enabledByDefault' => !($this->resaving && $this->shortLinkType === 'manual'),
+                // New sites on an existing manual link require explicit publication.
+                'enabledByDefault' => $this->id === null || $this->shortLinkType !== 'manual',
             ];
         }, Craft::$app->getSites()->getAllSiteIds());
     }

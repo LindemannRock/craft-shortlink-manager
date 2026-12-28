@@ -40,7 +40,9 @@ On a multisite installation, **Enabled** controls the site you selected. When yo
 
 Suppose you can edit English and French but someone else manages German. If you create the link in English with **Enabled** off, French can still go live immediately. German keeps its destination and stays disabled. For a coordinated launch, set a future **Post Date** before saving and check each site’s switch before that date.
 
-If you add a site later, a Craft maintenance resave can create a copy of an existing manual short link there. That copy starts **disabled** because the resave doesn’t copy the destination. Select the new site, enter a URL or choose a destination, turn on **Enabled** and save. You can also save the destination with the switch off and enable it when you’re ready.
+**If you add a site later**, existing manual short links stay off there until you enable them. For example, after you add French, editing a German destination or changing the German status can create a French copy with the German URL. A Craft maintenance resave can create the copy with a blank destination instead.
+
+Select the new site and review the destination before you publish. You can save a local URL with **Enabled** off, then turn it on and save when you’re ready.
 
 The entry sidebar also shows an attached short link without leaving the editor:
 

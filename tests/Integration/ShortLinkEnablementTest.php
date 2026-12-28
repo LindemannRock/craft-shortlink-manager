@@ -13,6 +13,7 @@ namespace lindemannrock\shortlinkmanager\tests\Integration;
 use Craft;
 use craft\elements\actions\SetStatus;
 use craft\fields\data\LinkData;
+use lindemannrock\shortlinkmanager\controllers\RedirectController;
 use lindemannrock\shortlinkmanager\controllers\ShortlinksController;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\integrations\ShortLinkType;
@@ -547,6 +548,86 @@ final class ShortLinkEnablementTest extends TestCase
             $app->getIsMultiSite(true);
             $app->getIsMultiSite(true, true);
         }
+    }
+
+    #[TestWith(['enabled'])]
+    #[TestWith(['disabled'])]
+    #[TestWith(['editor'])]
+    #[TestWith(['service'])]
+    #[TestWith(['explicit'])]
+    public function testManualLinkExpansionRequiresExplicitPublication(string $operation): void
+    {
+        self::assertSame(constant('CRAFT_BASE_PATH'), $_SERVER['SHORTLINK_MANAGER_TEST_PROJECT_ROOT'] ?? null);
+        self::assertMatchesRegularExpression('~/shortlink-manager-fixture-[a-f0-9]{16}$~', constant('CRAFT_BASE_PATH'));
+        $sites = Craft::$app->sites;
+        [$primary, $selected] = $sites->getAllSiteIds();
+        $link = $this->createLink('service', ['siteId' => $primary, 'url' => 'https://example.org/original']);
+        $local = $this->assertStoredState($link->id, $selected, true, true);
+        $local->destinationUrl = 'https://example.org/local';
+        $local->setEnabledForSite($operation === 'disabled');
+        self::assertTrue($this->shortLinks->saveShortLink($local));
+
+        $site = new \craft\models\Site([
+            'name' => 'Publication expansion',
+            'handle' => 'publicationExpansion',
+            'language' => 'sv',
+            'baseUrl' => 'https://sv.example.org/',
+            'groupId' => $sites->getPrimarySite()->groupId,
+        ]);
+        self::assertTrue($sites->saveSite($site));
+        try {
+            self::assertFalse(ShortLink::find()->id($link->id)->siteId($site->id)->status(null)->exists());
+            $explicit = $operation === 'explicit';
+            if ($operation === 'editor') {
+                $this->submitEditor($local, false, false);
+            } elseif ($operation === 'service' || $explicit) {
+                $local->destinationUrl = 'https://example.org/edited';
+                if ($explicit) {
+                    $local->setEnabledForSite([$selected => false, $site->id => true]);
+                }
+                self::assertTrue($this->shortLinks->saveShortLink($local));
+            } else {
+                $this->applyStatus([$link->id], $selected, $operation);
+            }
+
+            $expected = in_array($operation, ['enabled', 'disabled'], true) ? 'https://example.org/local' : 'https://example.org/edited';
+            $copy = $this->assertStoredState($link->id, $site->id, true, $explicit);
+            self::assertSame($expected, $copy->destinationUrl);
+            if (!$explicit) {
+                $this->assertDelivery($copy, 'https://example.org/unavailable');
+                self::assertSame(0, $this->fetchHitsFromDb($link->id));
+                $this->applyStatus([$link->id], $site->id);
+            }
+            $published = $this->assertStoredState($link->id, $site->id, true, true);
+            $this->assertDelivery($published, $expected);
+            self::assertSame(1, $this->fetchHitsFromDb($link->id));
+            self::assertSame($expected, $this->assertStoredState($link->id, $selected, true, $operation === 'enabled')->destinationUrl);
+            self::assertSame('https://example.org/original', $this->assertStoredState($link->id, $primary, true, true)->destinationUrl);
+        } finally {
+            self::assertTrue($sites->deleteSite($site));
+        }
+    }
+
+    private function assertDelivery(ShortLink $link, string $expected): void
+    {
+        $this->withSettings(['notFoundRedirectUrl' => 'https://example.org/unavailable'], function() use ($link, $expected): void {
+            $app = Craft::$app;
+            $request = $app->getRequest();
+            $response = $app->getResponse();
+            try {
+                $web = new \craft\web\Request();
+                $web->setUrl('/s/' . $link->slug);
+                $app->set('request', $web);
+                $app->set('response', new Response());
+                $controller = new RedirectController('redirect', ShortLinkManager::$plugin);
+                $result = $controller->actionGo($link->slug, $app->sites->getSiteById($link->siteId)->handle);
+                self::assertSame(302, $result->getStatusCode());
+                self::assertSame($expected, $result->headers->get('Location'));
+            } finally {
+                $app->set('request', $request);
+                $app->set('response', $response);
+            }
+        });
     }
 
     public function testRegisteredStatusChangesAfterSiteExpansion(): void
