@@ -272,8 +272,8 @@ test('PHP quality tooling declares its executable and includes product, tests, b
 test('package dependency floors match the validated release contracts', () => {
     const composer = JSON.parse(readFileSync(path.join(packageRoot, 'composer.json'), 'utf8'));
     assert.equal(composer.require['craftcms/cms'], '^5.12.7');
-    assert.equal(composer.require['lindemannrock/craft-plugin-base'], '^5.43.0');
-    assert.equal(composer.require['lindemannrock/craft-logging-library'], '^5.21.3');
+    assert.equal(composer.require['lindemannrock/craft-plugin-base'], '^5.44.0');
+    assert.equal(composer.require['lindemannrock/craft-logging-library'], '^5.21.4');
     assert.equal(composer['require-dev']['lindemannrock/craft-redirect-manager'], '^5.43.0');
 });
 
@@ -282,7 +282,7 @@ test('PHPUnit bootstrap supports package and workspace dependency layouts', () =
     const packageVendor = "dirname(__DIR__) . '/vendor/lindemannrock/craft-plugin-base/src/testing/bootstrap.php'";
     const workspaceVendor = "dirname(__DIR__, 3) . '/vendor/lindemannrock/craft-plugin-base/src/testing/bootstrap.php'";
     assert.ok(bootstrap.indexOf(packageVendor) < bootstrap.indexOf(workspaceVendor));
-    assert.match(bootstrap, /craft-plugin-base \^5\.43\.0/);
+    assert.match(bootstrap, /craft-plugin-base \^5\.44\.0/);
 });
 
 test('PHPUnit constituent owns a disposable MySQL Craft project', () => {
