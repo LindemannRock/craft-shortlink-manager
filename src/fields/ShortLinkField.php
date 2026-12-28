@@ -207,7 +207,7 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
                 mixed $context = null,
                 ?ResolveInfo $resolveInfo = null,
             ): ?array {
-                return $this->resolveGqlValue($source);
+                return $this->resolveGqlValue($source, $resolveInfo);
             },
         ];
     }
@@ -236,7 +236,7 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
      * @param ElementInterface $element
      * @return array<string, mixed>|null
      */
-    private function resolveGqlValue(ElementInterface $element): ?array
+    private function resolveGqlValue(ElementInterface $element, ?ResolveInfo $info): ?array
     {
         if (!$element->id) {
             return null;
@@ -248,6 +248,8 @@ class ShortLinkField extends Field implements PreviewableFieldInterface
             return null;
         }
 
-        return ShortLinkResolver::toArray($shortLink, $shortLink->destinationUrl);
+        return $info
+            ? ShortLinkResolver::fieldData($shortLink, $info, $element->siteId)
+            : ShortLinkResolver::toArray($shortLink, $shortLink->destinationUrl);
     }
 }

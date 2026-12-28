@@ -6,6 +6,20 @@ Solutions to common ShortLink Manager issues.
 
 Compare the code with the original short link. Older exports could turn `1E5` into `100000`. Update the plugin and its LindemannRock Base dependency together, then download a fresh Excel file. Older workbooks cannot recover the original text. If Excel export rejects a value it cannot preserve, use JSON if enabled.
 
+## Why does an enabled short link send visitors to the 404 redirect?
+
+A short link can be enabled even when its destination is unavailable. For example, if an entry is live only on the English site, the Arabic short link won’t send visitors to the English page.
+
+Open the short link in the control panel, select the site where the problem occurs and check the selected destination.
+
+- **Entry or category** — Check that it’s enabled on that site and has a public URL. For an entry, also check its post and expiry dates.
+- **Commerce product or variant** — Check that the product is live on that site. If you selected a variant, check that it’s enabled too.
+- **Asset** — Check that the asset is available on that site and its filesystem provides public URLs.
+
+Open the destination’s public URL in a private browser window to verify that visitors can reach it. Once the destination is available, try the same short URL again. You don’t need to resave the short link.
+
+While the destination is unavailable, a matching Redirect Manager rule takes precedence. Otherwise, visitors go to the **Default 404 Redirect URL** under **Settings → Behavior**. These visits don’t increase the short link’s interaction count.
+
 ## Why did my short link stop working after someone deleted an entry?
 
 Check the destination on the affected site. If it’s in Craft’s Trash, restore it or [choose a replacement](../feature-tour/shortlinks.md#what-if-someone-deletes-the-destination) for the manual link. After permanent deletion you’ll need a replacement. Test the original short URL on each site, including any QR codes already in print.
@@ -16,7 +30,7 @@ Earlier versions could also move the short link itself to Trash. If the code is 
 
 Earlier versions could update just one of several codes attached to the same entry or category. Upgrading leaves existing destinations in place.
 
-1. Open the affected translation and check that its public URL works.
+1. Open the entry or category on the affected site and check that its public URL works.
 2. Save that entry or category on the affected site. Check each distributed code, including copies made by CSV import or duplication. The field shows only one link.
 3. Follow each active code through to the final page. If your frontend stores GraphQL results, refresh them and check each code on the same site.
 
@@ -26,7 +40,7 @@ For a manual link, open the short link on the affected site and check its destin
 
 If the [GraphQL queries](../developers/graphql.md) are missing from your schema, enable **Query ShortLink Manager data**. If they run but return `null` or `[]`, check which site the frontend requested and whether its token can read that site. For requests without a token, check the public schema.
 
-Older versions could return the current site’s links for `siteId: 0` or a negative ID. Remove that placeholder to use the current site. To request a particular translation, send its handle alone, for example `site: "en"`. A leftover nonblank handle overrides the ID, even when the handle is invalid.
+Older versions could return the current site’s links for `siteId: 0` or a negative ID. Remove that placeholder to use the current site. To request a particular site, send its handle alone, for example `site: "en"`. A leftover nonblank handle overrides the ID, even when the handle is invalid.
 
 Try the list query first. It won’t add visits. If the link appears there but won’t resolve, check that ShortLink Manager is enabled for redirects on that site.
 
@@ -70,7 +84,7 @@ Changing permissions later leaves existing switches in place. Review older links
 
 Check the row for the affected site in your [CSV export](../feature-tour/import-export.md#exporting-short-links). Older versions could save the destination on a newly added site and leave `elementId` and `elementType` empty. The redirect can use the URL alone. Import needs the linked element’s ID.
 
-First check that the section supports the new site and the entry has a URL there. If it doesn’t, finish setting up the translation and let Craft process the queue. An enabled short link can still lead to the fallback while the entry is unavailable.
+First check that the section supports the new site and the entry has a URL there. If it doesn’t, finish setting up the entry on that site and let Craft process the queue. An enabled short link can still lead to the fallback while the entry is unavailable.
 
 Updating the plugin leaves existing rows unchanged. For an affected link, open the short link on the original site, confirm the linked entry and save. Export again and check both element columns and each site’s destination before copying the link under a new code.
 
@@ -401,11 +415,11 @@ Earlier versions could count saved rows as failures after an interruption. Updat
 
 ## Why is destinationUrl blank in my CSV?
 
-For a manual link, check whether the linked entry, category, asset or Commerce destination was deleted. The export keeps the row and its switches but leaves out the old address. Preview reports “Missing required field: destinationUrl” even if you leave `enabled` unmapped.
+For a manual link, check whether the linked entry, category, asset or Commerce destination is publicly available on the row’s site. Even a temporary pause can leave the URL blank. The export keeps the row and its switches but leaves out the old address. Preview reports “Missing required field: destinationUrl” even if you leave `enabled` unmapped.
 
-Restore the destination and export again, or enter a working URL in `destinationUrl` for each affected site. Upload the revised file and check every site in preview. If you already imported another site under the same code, [edit the existing link](#why-is-my-imported-short-link-disabled-on-another-site) to add the missing destination.
+Publish or restore the destination and export again, or enter a working URL in `destinationUrl` for each affected site. Upload the revised file and check every site in preview. If you already imported another site under the same code, [edit the existing link](#why-is-my-imported-short-link-disabled-on-another-site) to add the missing destination.
 
-**Using an older CSV?** It may still contain a deleted page’s address. Open each destination on the receiving site and replace obsolete addresses before importing. Manual imports treat those addresses as custom URLs. A valid URL format alone cannot tell you whether the page still exists.
+**Using an older CSV?** It may still contain an unpublished page’s address or a URL copied from another site. Open each destination on the receiving site and replace obsolete addresses before importing. Manual imports treat those addresses as custom URLs. A valid URL format alone cannot tell you whether the page still exists.
 
 ## Why is my imported short link disabled on another site?
 
@@ -475,9 +489,9 @@ Older copies can show the new code in the control panel while Craft still has th
 
 ## A short link opens a page in another language
 
-Open the short link in the control panel and switch to the affected site. Check that the selected entry, category, product, or variant exists there and has a local URL. If it had no local URL when you created the link, that site kept the starting site’s destination.
+Check which site Craft selects for the public hostname and path. Then open that site in ShortLink Manager. A **Custom URL** can intentionally point to another language, including a URL copied by CSV import. Correct it there if necessary.
 
-Older versions could also copy the starting site’s URL even when a translation existed. Updating the plugin leaves existing links unchanged. To correct one link, confirm the selection on the affected site, save it, and open its public short URL. For a variant, check that the right product option is still selected. Leave intentional site-specific destinations in place.
+ShortLink Manager checks whether the selected destination is available on the requested site, even for older codes. If the destination is unavailable, visitors follow the [404 redirect](#why-does-an-enabled-short-link-send-visitors-to-the-404-redirect). Check for a matching Redirect Manager rule or a cached permanent redirect if you still reach another language.
 
 ## Multisite short links all resolve to the same site
 

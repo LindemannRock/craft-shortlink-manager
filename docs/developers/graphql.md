@@ -124,14 +124,16 @@ When a shortlink matches, the requested fields are returned:
 
 This query behaves like a real shortlink hit:
 
-- Matched, enabled shortlinks increment `hits`
-- Matched, enabled shortlinks record analytics with `source = graphql` when analytics is enabled
+- Successful redirects increment `hits`
+- Successful redirects record analytics with `source = graphql` when analytics is enabled
 - `queryString` is merged into `resolvedDestinationUrl` only when the shortlink or global setting passes query parameters
 - `src`, `debug`, and `p` are removed from the passed query string before merging
 - Disabled and pending shortlinks return `null`
 - Expired shortlinks return the shortlink data with `resolvedDestinationUrl` set to the expired redirect URL when one exists
 
-If the destination is in Trash or permanently deleted, an otherwise active code resolves to `null` without recording a hit. The list can still include that code with both `destinationUrl` and `resolvedDestinationUrl` set to `null`. Show your unavailable page and discard any cached destination for that site. Another site can still have a working destination for the same code.
+An active code resolves to `null` without a hit or analytics event if the linked element is unavailable on the requested site. This includes missing translations, disabled or deleted elements, pending or expired entries and products, and elements without public URLs. Resolution never tries another language.
+
+A list or field can still return the shortlink object with both `destinationUrl` and `resolvedDestinationUrl` set to `null`. The short URL itself can remain visible in a Craft Link field. Show your unavailable page and discard any cached destination for that site. When the translation goes live, request the code again. No shortlink save is needed.
 
 Because this query intentionally has hit-count and analytics side effects, ShortLink Manager disables Craft's GraphQL result cache for operations that include `shortlinkManagerResolveShortlink`.
 
@@ -289,7 +291,7 @@ The ShortLink Manager object exposes these fields in resolver queries, list quer
 | `shortLinkType` | `String` | `manual` or `auto` |
 | `url` | `String` | Public shortlink URL |
 | `qrCodeUrl` | `String` | Canonical public QR image URL using saved/default styling |
-| `destinationUrl` | `String` | Configured destination URL |
+| `destinationUrl` | `String` | Custom URL or current public element URL on the requested site, if available |
 | `resolvedDestinationUrl` | `String` | Destination selected for the current response |
 | `expiredRedirectUrl` | `String` | Expired redirect URL |
 | `expiredMessage` | `String` | Expired message when no redirect URL is configured |

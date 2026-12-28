@@ -8,6 +8,7 @@
 
 namespace lindemannrock\shortlinkmanager\gql\types;
 
+use Craft;
 use craft\gql\base\ObjectType;
 use craft\gql\GqlEntityRegistry;
 use GraphQL\Type\Definition\ResolveInfo;
@@ -181,7 +182,7 @@ class ShortLinkType extends ObjectType
         $fieldName = $resolveInfo->fieldName;
 
         if ($source instanceof ShortLink) {
-            $source = ShortLinkResolver::toArray($source, $source->destinationUrl);
+            $source = ShortLinkResolver::fieldData($source, $resolveInfo, Craft::$app->getSites()->getCurrentSite()->id);
         }
 
         if (is_array($source)) {

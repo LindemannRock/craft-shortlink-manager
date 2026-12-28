@@ -18,6 +18,7 @@ use craft\elements\actions\Duplicate;
 use craft\elements\Category;
 use craft\elements\Entry;
 use craft\enums\PropagationMethod;
+use craft\errors\GqlException;
 use craft\fieldlayoutelements\CustomField;
 use craft\fieldlayoutelements\entries\EntryTitleField;
 use craft\models\CategoryGroup;
@@ -25,15 +26,21 @@ use craft\models\CategoryGroup_SiteSettings;
 use craft\models\EntryType;
 use craft\models\FieldLayout;
 use craft\models\FieldLayoutTab;
+use craft\models\GqlSchema;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
 use craft\services\Elements;
+use craft\web\Request;
+use craft\web\Response;
+use lindemannrock\shortlinkmanager\controllers\AnalyticsController;
+use lindemannrock\shortlinkmanager\controllers\RedirectController;
 use lindemannrock\shortlinkmanager\elements\db\ShortLinkQuery;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\fields\ShortLinkField;
 use lindemannrock\shortlinkmanager\gql\resolvers\ShortLinkResolver;
 use lindemannrock\shortlinkmanager\records\ShortLinkContentRecord;
 use lindemannrock\shortlinkmanager\services\ServdStaticCacheService;
+use lindemannrock\shortlinkmanager\ShortLinkManager;
 use lindemannrock\shortlinkmanager\tests\Support\ExportsShortLinks;
 use lindemannrock\shortlinkmanager\tests\TestCase;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -228,6 +235,211 @@ final class LocalizedDestinationTest extends TestCase
             $link = $this->createManualLink($target);
             $this->assertManualDestinations($link, $target);
         });
+    }
+
+    #[TestWith(['actionIndex', 'direct'])]
+    #[TestWith(['actionIndex', 'qr'])]
+    #[TestWith(['actionGo', 'direct'])]
+    #[TestWith(['actionGo', 'qr'])]
+    #[TestWith(['graphql', 'graphql'])]
+    public function testClickHistoryCapturesTheDeliveredSiteBeforeVisitorParameters(string $action, string $source): void
+    {
+        $this->withChannel(function(Entry $entry) use ($action, $source): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $other = Entry::find()->id($owner->id)->siteId(2)->one();
+            $link = $this->shortLinks->createShortLink([
+                'element' => $other,
+                'siteId' => 1,
+                'type' => 'vanity',
+                'code' => 'visit-' . bin2hex(random_bytes(5)),
+            ]);
+            self::assertNotNull($link);
+            $this->trackShortLinkForCleanup($link);
+            self::assertNotSame($owner->getUrl(), $other->getUrl());
+            self::assertSame($other->getUrl(), $link->destinationUrl);
+
+            $this->withSettings([
+                'directRedirect' => true,
+                'passQueryParams' => true,
+                'enableAnalytics' => true,
+                'enableGeoDetection' => false,
+                'enabledIntegrations' => [],
+            ], function() use ($action, $source, $owner, $other, $link): void {
+                $app = Craft::$app;
+                $request = $app->getRequest();
+                $response = $app->getResponse();
+                $site = $app->sites->getSiteById(1);
+                $identity = $app->user->getIdentity();
+                try {
+                    $web = new Request();
+                    $web->setUrl('/s/' . $link->slug);
+                    $params = ['visitor' => 'private'];
+                    $web->setQueryParams(['src' => $source] + ($action === 'actionGo'
+                        ? ['__sl_query' => ['params' => $params]]
+                        : $params));
+                    $app->set('request', $web);
+                    $app->set('response', new Response());
+                    if ($action === 'graphql') {
+                        $delivered = $this->resolveVisit($link, $site->uid);
+                    } else {
+                        $controller = new RedirectController('redirect', ShortLinkManager::$plugin);
+                        $delivered = $controller->$action($link->slug, $site->handle)->headers->get('Location');
+                    }
+                    self::assertSame($owner->getUrl() . '?visitor=private', $delivered);
+                    self::assertSame(1, $this->fetchHitsFromDb($link->id));
+                    $rows = (new Query())->from('{{%shortlinkmanager_analytics}}')->where(['linkId' => $link->id])->all();
+                    self::assertCount(1, $rows);
+                    self::assertSame(1, (int)$rows[0]['siteId']);
+                    self::assertSame($source, json_decode($rows[0]['metadata'], true)['source']);
+                    self::assertSame($owner->getUrl(), $rows[0]['destinationUrl']);
+                    self::assertSame($other->getUrl(), $this->shortLinks->getById($link->id, 1)->destinationUrl);
+                    $report = $this->analytics->getLinkAnalytics($link->id, 'all', 1);
+                    self::assertSame($owner->getUrl(), $report['recentClicks'][0]['destinationUrl']);
+                    $this->assertClickExport($link, $owner->getUrl());
+                } finally {
+                    $app->user->setIdentity($identity);
+                    $app->set('request', $request);
+                    $app->set('response', $response);
+                }
+            });
+        }, attachField: false);
+    }
+
+    private function resolveVisit(ShortLink $link, string $siteUid): string
+    {
+        $gql = Craft::$app->getGql();
+        try {
+            $previous = $gql->getActiveSchema();
+        } catch (GqlException) {
+            $previous = null;
+        }
+        $schema = new GqlSchema(['scope' => ['shortlinkManager.all:read', "sites.$siteUid:read"]]);
+        try {
+            $gql->setActiveSchema($schema);
+            $result = $gql->executeQuery($schema, '{ visit: shortlinkManagerResolveShortlink(code: "' . $link->slug .
+                '", siteId: 1, queryString: "visitor=private") { resolvedDestinationUrl } }');
+            self::assertArrayNotHasKey('errors', $result);
+            return $result['data']['visit']['resolvedDestinationUrl'];
+        } finally {
+            $gql->setActiveSchema($previous);
+        }
+    }
+
+    private function assertClickExport(ShortLink $link, string $destination): void
+    {
+        $app = Craft::$app;
+        $this->actingAs($app->users->getUserById(1));
+        $post = new class() extends Request {
+            public function getIsPost(): bool
+            {
+                return true;
+            }
+        };
+        $post->setBodyParams(['linkId' => $link->id, 'format' => 'csv', 'dateRange' => 'all']);
+        $app->set('request', $post);
+        $app->set('response', new Response());
+        $csv = (new AnalyticsController('analytics', ShortLinkManager::$plugin))->actionExport()->content;
+        $lines = explode("\n", trim($csv));
+        self::assertCount(2, $lines);
+        $row = str_getcsv($lines[1], escape: '');
+        self::assertSame($link->code, $row[1]);
+        self::assertSame($destination, $row[6]);
+    }
+
+    public function testFieldGraphqlResolvesFieldManagedShortLinkObject(): void
+    {
+        $this->withChannel(function(Entry $entry, string $handle): void {
+            $code = 'sl-test-graphql-field';
+            $element = $this->newOwner($entry, 1);
+            $element->setFieldValue($handle, $code);
+            $this->saveOwner($element);
+            $field = Craft::$app->fields->getFieldByHandle($handle);
+            self::assertInstanceOf(ShortLinkField::class, $field);
+            $definition = $field->getContentGqlType();
+
+            self::assertIsArray($definition);
+            self::assertSame($handle, $definition['name']);
+            self::assertIsCallable($definition['resolve']);
+
+            $resolved = $definition['resolve']($element);
+
+            self::assertIsArray($resolved);
+            self::assertSame($code, $resolved['code']);
+            self::assertSame($code, $resolved['slug']);
+            self::assertSame('auto', $resolved['shortLinkType']);
+            self::assertSame($element->getUrl(), $resolved['destinationUrl']);
+            self::assertSame($element->getUrl(), $resolved['resolvedDestinationUrl']);
+            self::assertArrayHasKey('url', $resolved);
+            self::assertArrayHasKey('qrCodeUrl', $resolved);
+            $element->setEnabledForSite(false);
+            $this->saveOwner($element, false);
+            $unavailable = $definition['resolve']($element);
+            self::assertSame($code, $unavailable['code']);
+            self::assertNull($unavailable['destinationUrl']);
+            self::assertNull($unavailable['resolvedDestinationUrl']);
+        });
+    }
+
+    public function testLocalPublicationControlsDeliveryWithoutChangingTheLink(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $this->saveOwner($owner);
+            $target = Entry::find()->id($owner->id)->siteId(2)->one();
+            $target->setEnabledForSite(false);
+            $this->saveOwner($target, false);
+            $manual = $this->createManualLink($owner);
+            $local = $this->shortLinks->getById($manual->id, 2);
+            self::assertSame($target->getUrl(), $local->destinationUrl);
+            foreach ([false, true, false] as $enabled) {
+                $target->setEnabledForSite($enabled);
+                $this->saveOwner($target, false);
+                $expected = $enabled ? $target->getUrl() : null;
+                $row = ShortLinkResolver::toArray($local, $local->destinationUrl);
+                self::assertSame($expected, $row['destinationUrl']);
+                self::assertSame($expected, $row['resolvedDestinationUrl']);
+                $export = $this->exportRows()[$manual->code];
+                self::assertSame($expected ?? '', $export[2]['destinationUrl']);
+                self::assertSame('1', $export[2]['enabled']);
+                self::assertSame($owner->getUrl(), $export[1]['destinationUrl']);
+                self::assertSame($target->getUrl(), $this->shortLinks->getById($manual->id, 2)->destinationUrl);
+            }
+        }, attachField: false);
+    }
+
+    public function testUnavailableTargetStopsLandingAndForwardingBeforeTracking(): void
+    {
+        $this->withChannel(function(Entry $entry): void {
+            $owner = $this->newOwner($entry, 1);
+            $owner->expiryDate = new \DateTime('-1 day');
+            $owner->postDate = new \DateTime('-2 days');
+            $this->saveOwner($owner);
+            $link = $this->createManualLink($owner);
+            $this->withSettings(['notFoundRedirectUrl' => 'https://example.test/unavailable'], function() use ($link): void {
+                $app = Craft::$app;
+                $request = $app->getRequest();
+                $response = $app->getResponse();
+                try {
+                    $web = new Request();
+                    $web->setUrl('/s/' . $link->slug);
+                    $app->set('request', $web);
+                    foreach (['actionIndex', 'actionGo'] as $action) {
+                        $app->set('response', new Response());
+                        $controller = new RedirectController('redirect', ShortLinkManager::$plugin);
+                        $result = $controller->$action($link->slug, $app->sites->getSiteById(1)->handle);
+                        self::assertSame(302, $result->getStatusCode());
+                        self::assertSame('https://example.test/unavailable', $result->headers->get('Location'));
+                        self::assertStringContainsString('no-store', $result->headers->get('Cache-Control'));
+                    }
+                } finally {
+                    $app->set('request', $request);
+                    $app->set('response', $response);
+                }
+            });
+            self::assertSame(0, $this->fetchHitsFromDb($link->id));
+            self::assertSame(0, $this->countRows('{{%shortlinkmanager_analytics}}', ['linkId' => $link->id]));
+        }, attachField: false);
     }
 
     public function testManualEntryKeepsOriginUrlForMissingAndUrllessTranslations(): void
@@ -599,8 +811,8 @@ final class LocalizedDestinationTest extends TestCase
         self::assertCount(8, $rows);
         $export = $this->exportRows()[$link->code];
         foreach (Craft::$app->sites->getAllSiteIds() as $siteId) {
-            self::assertSame($rows[$siteId]['destinationUrl'], $export[$siteId]['destinationUrl']);
             $local = $target::find()->id($target->id)->siteId($siteId)->one();
+            self::assertSame($local?->getUrl() ?? '', $export[$siteId]['destinationUrl']);
             $expected = $local?->getUrl() ?? $target->getUrl();
             $fresh = $this->shortLinks->getByCode($link->slug, $siteId);
             self::assertInstanceOf(ShortLink::class, $fresh);

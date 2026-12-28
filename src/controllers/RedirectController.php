@@ -16,6 +16,7 @@ use lindemannrock\base\helpers\PluginHelper;
 use lindemannrock\base\helpers\UrlSafetyHelper;
 use lindemannrock\logginglibrary\traits\LoggingTrait;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
+use lindemannrock\shortlinkmanager\services\DestinationUrls;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
 use yii\web\Response;
 
@@ -110,16 +111,13 @@ class RedirectController extends Controller
             return $this->handleExpiredLink($shortLink);
         }
 
-        $destinationUrl = $this->resolveDestinationUrl($shortLink);
+        $destinationUrl = $this->resolveDestinationUrl($shortLink, $site);
 
-        // If still empty, redirect to not found
         if (empty($destinationUrl)) {
-            $this->logError('No destination URL available', [
-                'slug' => $shortLink->slug,
-                'elementId' => $shortLink->elementId,
-            ]);
-            return $this->redirectToNotFound();
+            return $this->unavailableDestination($shortLink);
         }
+
+        $shortLink = DestinationUrls::forDelivery($shortLink, $destinationUrl);
 
         // Check if we should pass query params to destination
         $settings = ShortLinkManager::$plugin->getSettings();
@@ -187,7 +185,7 @@ class RedirectController extends Controller
             'deviceInfo' => $deviceInfo,
         ]);
 
-        if ($shouldTrack) {
+        if ($shouldTrack || $shortLink->elementId) {
             $this->applyNoStoreHeaders($response);
         }
 
@@ -243,16 +241,13 @@ class RedirectController extends Controller
             return $this->handleExpiredLink($shortLink);
         }
 
-        $destinationUrl = $this->resolveDestinationUrl($shortLink);
+        $destinationUrl = $this->resolveDestinationUrl($shortLink, $site);
 
         if (empty($destinationUrl)) {
-            $this->logError('No destination URL available for go action', [
-                'slug' => $shortLink->slug,
-                'elementId' => $shortLink->elementId,
-            ]);
-            return $this->redirectToNotFound();
+            return $this->unavailableDestination($shortLink);
         }
 
+        $shortLink = DestinationUrls::forDelivery($shortLink, $destinationUrl);
         $shouldPassQueryParams = $shortLink->passQueryParams ?? $settings->passQueryParams;
         if ($shouldPassQueryParams) {
             $destinationUrl = $this->mergeQueryParams(
@@ -312,30 +307,23 @@ class RedirectController extends Controller
         return $shortLink;
     }
 
-    private function resolveDestinationUrl(ShortLink $shortLink): ?string
+    private function resolveDestinationUrl(ShortLink $link, Site $site): ?string
     {
-        if ($shortLink->isDestinationDeleted()) {
+        // An implicit custom-domain lookup can find a code belonging to another site.
+        if ($link->elementId && $link->siteId !== $site->id) {
             return null;
         }
 
-        $destinationUrl = $shortLink->destinationUrl;
+        return DestinationUrls::forLinks([$link])[0];
+    }
 
-        if (empty($destinationUrl) && $shortLink->elementId) {
-            $this->logDebug('Fetching URL from linked element', [
-                'elementId' => $shortLink->elementId,
-                'elementType' => $shortLink->elementType,
-            ]);
-
-            $element = $shortLink->getLinkedElement();
-            if ($element) {
-                $destinationUrl = $element->getUrl();
-                $this->logDebug('Element URL retrieved', ['url' => $destinationUrl]);
-            } else {
-                $this->logError('Linked element not found', ['elementId' => $shortLink->elementId]);
-            }
+    private function unavailableDestination(ShortLink $link): Response
+    {
+        $response = $this->redirectToNotFound();
+        if ($link->elementType) {
+            $this->applyNoStoreHeaders($response);
         }
-
-        return $destinationUrl;
+        return $response;
     }
 
     private function executeRedirect(ShortLink $shortLink, string $destinationUrl, string $source): Response
@@ -369,7 +357,7 @@ class RedirectController extends Controller
             $shortLink->httpCode ?? 302
         );
 
-        if ($shouldTrack) {
+        if ($shouldTrack || $shortLink->elementId) {
             $this->applyNoStoreHeaders($response);
         }
 

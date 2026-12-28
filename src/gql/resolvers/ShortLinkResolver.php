@@ -8,14 +8,18 @@
 
 namespace lindemannrock\shortlinkmanager\gql\resolvers;
 
+use ArrayObject;
 use Craft;
 use craft\gql\base\Resolver;
 use craft\helpers\Gql;
+use GraphQL\Deferred;
 use GraphQL\Type\Definition\ResolveInfo;
 use lindemannrock\base\helpers\GqlHelper;
 use lindemannrock\base\helpers\UrlSafetyHelper;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
+use lindemannrock\shortlinkmanager\services\DestinationUrls;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
+use WeakMap;
 
 /**
  * GraphQL resolver for ShortLink Manager shortlinks.
@@ -46,14 +50,13 @@ class ShortLinkResolver extends Resolver
             return null;
         }
 
-        $destinationUrl = self::resolveDestinationUrl($shortLink);
-
         if ($shortLink->isExpired()) {
-            $result = self::toArray($shortLink);
+            $result = self::row($shortLink, $shortLink->elementType ? null : $shortLink->destinationUrl, null);
             $result['resolvedDestinationUrl'] = self::sanitizeNullableRedirectUrl($shortLink->expiredRedirectUrl);
             return $result;
         }
 
+        $destinationUrl = $raw = DestinationUrls::forLinks([$shortLink])[0];
         if ($destinationUrl === null || $destinationUrl === '') {
             return null;
         }
@@ -65,12 +68,16 @@ class ShortLinkResolver extends Resolver
         $destinationUrl = UrlSafetyHelper::sanitizeRedirectUrl($destinationUrl);
 
         if ($shortLink->trackAnalytics && ShortLinkManager::$plugin->getSettings()->enableAnalytics) {
-            ShortLinkManager::$plugin->analytics->trackClick($shortLink, Craft::$app->getRequest(), 'graphql');
+            ShortLinkManager::$plugin->analytics->trackClick(
+                DestinationUrls::forDelivery($shortLink, $raw),
+                Craft::$app->getRequest(),
+                'graphql',
+            );
         }
 
         ShortLinkManager::$plugin->shortLinks->incrementHits($shortLink);
 
-        return self::toArray($shortLink, $destinationUrl);
+        return self::row($shortLink, $raw, $destinationUrl);
     }
 
     /**
@@ -95,10 +102,16 @@ class ShortLinkResolver extends Resolver
 
         $query->limit(min($limit, 500));
 
-        return array_map(
-            static fn(ShortLink $shortLink): array => self::toArray($shortLink, self::sanitizeNullableRedirectUrl(self::resolveDestinationUrl($shortLink))),
-            $query->all(),
-        );
+        $links = $query->all();
+        $eligible = array_filter($links, static fn(ShortLink $link) => !$link->elementType
+            || (self::isUsable($link) && !$link->isExpired()));
+        $urls = DestinationUrls::forLinks($eligible);
+        $rows = [];
+        foreach ($links as $key => $link) {
+            $url = $urls[$key] ?? null;
+            $rows[] = self::row($link, $url, self::sanitizeNullableRedirectUrl($url));
+        }
+        return $rows;
     }
 
     /**
@@ -144,21 +157,6 @@ class ShortLinkResolver extends Resolver
             ShortLink::STATUS_DISABLED,
             ShortLink::STATUS_PENDING,
         ], true);
-    }
-
-    private static function resolveDestinationUrl(ShortLink $shortLink): ?string
-    {
-        if ($shortLink->isDestinationDeleted()) {
-            return null;
-        }
-
-        $destinationUrl = $shortLink->destinationUrl;
-
-        if (($destinationUrl === null || $destinationUrl === '') && $shortLink->elementId) {
-            $destinationUrl = $shortLink->getLinkedElement()?->getUrl();
-        }
-
-        return $destinationUrl;
     }
 
     private static function sanitizeNullableRedirectUrl(?string $url): ?string
@@ -238,10 +236,59 @@ class ShortLinkResolver extends Resolver
      */
     public static function toArray(ShortLink $shortLink, ?string $resolvedDestinationUrl = null): array
     {
+        $url = DestinationUrls::forLinks([$shortLink])[0];
+        if ($shortLink->elementType && $resolvedDestinationUrl !== null) {
+            $resolvedDestinationUrl = $url;
+        }
+        return self::row($shortLink, $url, $resolvedDestinationUrl);
+    }
+
+    /**
+     * Batch sibling field selections within one GraphQL execution step.
+     *
+     * @internal
+     * @since 5.31.0
+     * @return array<string, mixed>
+     */
+    public static function fieldData(ShortLink $link, ResolveInfo $info, int $siteId): array
+    {
+        if (!$link->elementType) {
+            return self::toArray($link, $link->destinationUrl);
+        }
+        if ($link->siteId !== $siteId || $link->isDestinationDeleted() || !self::isUsable($link) || $link->isExpired()
+            || self::resolveRequestedSiteId(['siteId' => $link->siteId]) === null) {
+            return self::row($link, null, null);
+        }
+
+        static $pending;
+        $pending ??= new WeakMap();
+        $operation = $info->operation;
+        $batch = $pending[$operation] ??= new ArrayObject();
+        $key = spl_object_id($link);
+        $batch[$key] = $link;
+        $url = new Deferred(static function() use ($pending, $operation, $batch, $key) {
+            if (($pending[$operation] ?? null) === $batch) {
+                unset($pending[$operation]);
+                $batch->exchangeArray(DestinationUrls::forLinks($batch->getArrayCopy()));
+            }
+            return $batch[$key];
+        });
+        return self::row($link, $url, $url);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function row(ShortLink $shortLink, string|Deferred|null $destination, string|Deferred|null $resolved): array
+    {
         if ($shortLink->elementId) {
+            foreach ([$shortLink->postDate, $shortLink->dateExpired] as $date) {
+                if ($date !== null) {
+                    Craft::$app->elements->setCacheExpiryDate($date);
+                }
+            }
             Craft::$app->elements->collectCacheTags(['element::' . $shortLink->elementId]);
         }
-        $deleted = $shortLink->isDestinationDeleted();
 
         return [
             'id' => $shortLink->id,
@@ -251,8 +298,8 @@ class ShortLinkResolver extends Resolver
             'slug' => $shortLink->slug,
             'linkType' => $shortLink->linkType,
             'shortLinkType' => $shortLink->shortLinkType,
-            'destinationUrl' => $deleted ? null : $shortLink->destinationUrl,
-            'resolvedDestinationUrl' => $deleted ? null : $resolvedDestinationUrl,
+            'destinationUrl' => $destination,
+            'resolvedDestinationUrl' => $resolved,
             'expiredRedirectUrl' => $shortLink->expiredRedirectUrl,
             'expiredMessage' => $shortLink->expiredMessage,
             'url' => $shortLink->getUrl(),

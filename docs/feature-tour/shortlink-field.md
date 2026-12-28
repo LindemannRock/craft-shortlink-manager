@@ -39,7 +39,7 @@ For `linkType = 'vanity'`, a code must be set before the first save — the fiel
 
 ## Multi-site behavior
 
-The code is shared across sites. Each translation has its own destination. Changing the Arabic slug can update several Arabic links while their English destinations stay the same.
+The code is shared across sites. Each translation has its own destination. If you unpublish the Arabic entry, its short URL follows your [not-found settings](shortlinks.md#what-if-a-translation-isnt-live) until you publish it again. The English page keeps working. Changing the Arabic slug can update several Arabic links while their English destinations stay the same.
 
 A [manual short link](shortlinks.md) also follows the element you picked on that site. If you switch its Arabic destination to a custom URL or choose a different entry, saving the original entry leaves that Arabic choice in place.
 

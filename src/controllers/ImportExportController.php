@@ -19,6 +19,7 @@ use lindemannrock\base\helpers\UrlSafetyHelper;
 use lindemannrock\logginglibrary\traits\LoggingTrait;
 use lindemannrock\shortlinkmanager\elements\ShortLink;
 use lindemannrock\shortlinkmanager\records\ImportHistoryRecord;
+use lindemannrock\shortlinkmanager\services\DestinationUrls;
 use lindemannrock\shortlinkmanager\ShortLinkManager;
 use yii\base\DynamicModel;
 use yii\base\Event;
@@ -121,14 +122,15 @@ class ImportExportController extends Controller
             ->orderBy(['elements.dateCreated' => SORT_DESC])
             ->all();
         ShortLinkManager::$plugin->taxonomy->primeFolderNames(array_column($shortlinks, 'folderId'));
-        foreach ($shortlinks as $shortLink) {
+        $manualUrls = DestinationUrls::forLinks(array_filter($shortlinks, static fn(ShortLink $link) => $link->shortLinkType === 'manual'));
+        foreach ($shortlinks as $key => $shortLink) {
             $site = $sitesById[$shortLink->siteId] ?? null;
             $rows[] = [
                 'code' => $shortLink->code,
                 'shortLinkType' => $shortLink->shortLinkType,
                 'linkType' => $shortLink->linkType,
-                'destinationUrl' => $shortLink->shortLinkType === 'manual' && $shortLink->isDestinationDeleted()
-                    ? ''
+                'destinationUrl' => $shortLink->shortLinkType === 'manual'
+                    ? ($manualUrls[$key] ?? '')
                     : $shortLink->destinationUrl,
                 'elementId' => $shortLink->elementId,
                 'elementType' => $shortLink->elementType,

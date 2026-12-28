@@ -28,7 +28,7 @@ Click **Export CSV** to download your short links. The export covers every site 
 | `code` | The short link's unique code/slug |
 | `shortLinkType` | `manual` or `auto` (follows a Craft element, including links created by CSV) |
 | `linkType` | `code` or `vanity` |
-| `destinationUrl` | Destination URL. Blank for a manual link whose linked element is in the trash or permanently deleted. |
+| `destinationUrl` | Destination URL. Blank for a manual link if its element has no public destination on that row’s site. |
 | `elementId` | Linked Craft element ID, required for `auto` rows |
 | `elementType` | Linked element class. Import accepts full element class names and aliases such as `entry`, `asset`, `category`, `product`, and `variant`; Commerce aliases are only useful when Craft Commerce is installed. Use `destinationUrl` for user profile or tag archive URLs. |
 | `httpCode` | HTTP redirect status (e.g., `301`, `302`) |
@@ -52,7 +52,7 @@ Click **Export CSV** to download your short links. The export covers every site 
 
 If you disable a link globally, every exported row for that link shows `0`, even on sites where the local switch is on. If you disable it only on one site, the other sites keep their own settings. The CSV has one switch per row, so a copy preserves which sites are enabled but cannot tell you which switch turned a site off.
 
-**Copying a manual link?** Import uses the URL on each row and ignores the linked element’s ID and type. If the element is in the trash or permanently deleted, export leaves `destinationUrl` blank so the copy can’t send visitors to the old address. The row keeps its `enabled` setting. A custom URL you entered independently stays as you entered it, even if it matches the old address.
+**Copying a manual link?** Import uses the URL on each row and ignores the linked element’s ID and type. Export uses the element’s current public URL on that site. If the translation is missing, unpublished, deleted or has no public URL, export leaves `destinationUrl` blank so the copy can’t send visitors to a stale address. The row keeps its `enabled` setting. A custom URL you entered independently stays as you entered it, even if it matches the old address.
 
 Fill in a valid replacement for each affected site before uploading the file. For example, use `/events` for a retired event page. Preview skips rows with a missing URL. If you have an [older export](../resources/troubleshooting.md#why-is-destinationurl-blank-in-my-csv), check the addresses before importing.
 

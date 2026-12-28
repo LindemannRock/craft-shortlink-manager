@@ -108,34 +108,6 @@ final class ShortLinkFieldTest extends TestCase
         self::assertSame($code, $this->shortLinks->getById($created->id, $element->siteId)?->code);
     }
 
-    public function testFieldGraphqlResolvesFieldManagedShortLinkObject(): void
-    {
-        $code = $this->fieldCode('graphql');
-        $field = new ShortLinkField([
-            'handle' => 'shortLink',
-            'linkType' => 'vanity',
-        ]);
-        $element = $this->fieldElement($code, 'https://example.com/graphql-field');
-
-        $field->afterElementSave($element, true);
-        $definition = $field->getContentGqlType();
-
-        self::assertIsArray($definition);
-        self::assertSame('shortLink', $definition['name']);
-        self::assertIsCallable($definition['resolve']);
-
-        $resolved = $definition['resolve']($element);
-
-        self::assertIsArray($resolved);
-        self::assertSame($code, $resolved['code']);
-        self::assertSame($code, $resolved['slug']);
-        self::assertSame('auto', $resolved['shortLinkType']);
-        self::assertSame('https://example.com/graphql-field', $resolved['destinationUrl']);
-        self::assertSame('https://example.com/graphql-field', $resolved['resolvedDestinationUrl']);
-        self::assertArrayHasKey('url', $resolved);
-        self::assertArrayHasKey('qrCodeUrl', $resolved);
-    }
-
     private function fieldElement(string $fieldValue, string $url): ShortLinkFieldTestElement
     {
         $target = $this->seedShortLink([

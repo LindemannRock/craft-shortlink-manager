@@ -116,7 +116,15 @@ To link to a Craft element, use the element picker in the edit screen. The desti
 
 When you choose an **Entry**, **Category**, **Product**, or **Variant**, each site starts with the local URL for that selection. The same code can send English visitors to `/news` and French visitors to `/fr/actualites` from the first click. If you choose a blue shirt, for example, the French link keeps the variant selection in the local product URL, such as `/fr/chemises?variant=42`.
 
-If the selection is missing on a site or has no URL there, that site keeps the destination from the site where you created the link. You can later choose a different destination on one site. Saving the link on another site leaves that choice in place. If you select **Custom URL** on the French site and enter a campaign address, later edits to the original entry leave that address alone. Pick the entry again on the French site to resume automatic updates.
+### What if a translation isn’t live?
+
+Suppose your Arabic short link is enabled but the linked entry is live only in English. Visitors to the Arabic short URL follow your **Default 404 Redirect URL** unless Redirect Manager has a matching rule. Publishing the Arabic entry makes the same code and QR code work again. Leave the short link enabled if you want it to resume automatically.
+
+ShortLink Manager checks the selected element on the requested site each time it redirects. A missing, disabled, scheduled, expired or deleted destination, or one without a public URL, won’t receive traffic. A Commerce variant needs a live product too. An asset needs a public file URL on that site. An unsuccessful handoff doesn’t count as a click.
+
+This also applies to existing codes, even if the editor still shows an address from another site. The short link keeps its own switch and dates. If the short link itself expires, its usual expiry redirect or message takes precedence.
+
+You can choose a different destination on one site. Saving the link on another site leaves that choice in place. If you select **Custom URL** on the French site and enter a campaign address, later edits to the original entry leave that address alone. Pick the entry again on the French site to resume automatic updates.
 
 ### What if someone deletes the destination?
 

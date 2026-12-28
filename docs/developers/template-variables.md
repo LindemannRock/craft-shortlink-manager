@@ -103,6 +103,8 @@ Create a new short link. For a standalone URL, the returned link belongs to Craf
 
 Pass `siteId` to choose a specific site. If you omit it or pass `null`, an element link uses the target element’s site when available. The same rules apply to the PHP variable’s `create()` method and `ShortLinksService::createShortLink()`.
 
+**Upgrading an integration?** Passing an English entry with an Arabic `siteId` creates an Arabic short link. Visitors now get that entry’s current Arabic URL only when it’s publicly available there. Older links follow this rule too, even if their saved URL points to English. To send visitors to a fixed English address, create a standalone link with `url` and omit `element`. You’ll need to update that address yourself if it changes.
+
 ```twig
 {# Create a link for an entry #}
 {% set link = craft.shortLinkManager.create({

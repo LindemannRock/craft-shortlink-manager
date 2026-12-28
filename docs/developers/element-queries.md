@@ -154,7 +154,7 @@ Properties available on a `ShortLink` element in Twig:
 | `slug` | `string` | The URL slug (sanitized code) |
 | `linkType` | `string` | `'code'` or `'vanity'` |
 | `shortLinkType` | `string` | `'auto'` or `'manual'` |
-| `destinationUrl` | `string` | The redirect destination (site-specific) |
+| `destinationUrl` | `string` | Saved site-specific URL. For an element, use the short URL for delivery so publication and the current address are checked |
 | `expiredRedirectUrl` | `string\|null` | Where to redirect when expired |
 | `expiredMessage` | `string\|null` | Custom expired message |
 | `elementId` | `int\|null` | Linked element ID |

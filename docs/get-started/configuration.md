@@ -89,7 +89,7 @@ Make sure the variable is defined in every environment that serves public links.
 | `defaultHttpCode` | `int` | `302` | Default HTTP status code for redirects. Options: `301`, `302`, `307`, `308` |
 | `passQueryParams` @since(5.11.0) | `bool` | `false` | Pass query parameters from the shortlink URL to the destination URL. Can be overridden per link (null = use global) |
 | `directRedirect` @since(5.12.0) | `bool` | `false` | Perform a direct server-side HTTP redirect without rendering a template. Disables SEOmatic client-side tracking (GTM/GA events). Per-link `false` opts out; `true`/`null` use the global switch. |
-| `notFoundRedirectUrl` | `string` | `'/'` | Where to redirect when a short link is not found or disabled. Supports env vars |
+| `notFoundRedirectUrl` | `string` | `'/'` | Where to redirect when a short link is missing, disabled or pending, or its linked element is unavailable on this site. A matching Redirect Manager rule takes precedence. Supports env vars |
 
 > [!TIP]
 > `302` is the default because it is the safest general-purpose status code for short links. `301` and `308` remain available, but they are much more likely to be cached aggressively by browsers and edge caches.
