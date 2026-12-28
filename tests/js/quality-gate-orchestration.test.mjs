@@ -274,7 +274,7 @@ test('package dependency floors match the validated release contracts', () => {
     assert.equal(composer.require['craftcms/cms'], '^5.12.7');
     assert.equal(composer.require['lindemannrock/craft-plugin-base'], '^5.44.0');
     assert.equal(composer.require['lindemannrock/craft-logging-library'], '^5.21.4');
-    assert.equal(composer['require-dev']['lindemannrock/craft-redirect-manager'], '^5.43.0');
+    assert.equal(composer['require-dev']['lindemannrock/craft-redirect-manager'], '^5.43.1');
 });
 
 test('PHPUnit bootstrap supports package and workspace dependency layouts', () => {
