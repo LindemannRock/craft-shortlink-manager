@@ -1,6 +1,6 @@
 # Changelog
 
-## [5.31.0](https://github.com/LindemannRock/craft-shortlink-manager/compare/v5.30.1...v5.31.0) (2026-12-28)
+## [5.31.0](https://github.com/LindemannRock/craft-shortlink-manager/compare/v5.30.1...v5.31.0) - 2026-12-28
 
 
 ### Added
